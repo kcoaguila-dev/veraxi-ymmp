@@ -39,14 +39,14 @@ impl ApiState {
         while guard.is_none() {
             let remaining = deadline.saturating_duration_since(Instant::now());
             if remaining.is_zero() {
-                return Err("Timed out waiting for Veraxi API sidecar readiness (30s).".to_string());
+                return Err("Timed out waiting for Veraxi API sidecar readiness (120s).".to_string());
             }
             let (next_guard, wait_res) = cvar
                 .wait_timeout(guard, remaining)
                 .map_err(|_| "Internal API state wait failed".to_string())?;
             guard = next_guard;
             if wait_res.timed_out() && guard.is_none() {
-                return Err("Timed out waiting for Veraxi API sidecar readiness (30s).".to_string());
+                return Err("Timed out waiting for Veraxi API sidecar readiness (120s).".to_string());
             }
         }
         guard
@@ -148,7 +148,7 @@ async fn get_api_base_url(
 ) -> Result<String, String> {
     let api_state = state.inner().clone();
     let res = tauri::async_runtime::spawn_blocking(move || {
-        api_state.wait_ready(Duration::from_secs(30))
+        api_state.wait_ready(Duration::from_secs(120))
     })
     .await
     .map_err(|e| format!("Sidecar wait task failed: {e}"))?;

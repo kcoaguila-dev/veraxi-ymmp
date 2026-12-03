@@ -810,13 +810,16 @@ class ThreadingHTTPServer(socketserver.ThreadingMixIn, http.server.HTTPServer):
 def serve(port: int = 8000, workspace: Optional[str] = None) -> None:
     if workspace:
         set_workspace_root(workspace)
-    seed_frozen_workspace()
+    ws = get_workspace_root()
+    ws.mkdir(parents=True, exist_ok=True)
+    (ws / "projects").mkdir(parents=True, exist_ok=True)
 
     server_address = ('127.0.0.1', port)
     httpd = ThreadingHTTPServer(server_address, APIHandler)
     actual_port = httpd.server_address[1]
     logger.info(f"Starting Veraxi YMMP API server on http://127.0.0.1:{actual_port}")
     print(f"VERAXI_API_READY http://127.0.0.1:{actual_port}", flush=True)
+    threading.Thread(target=seed_frozen_workspace, daemon=True).start()
     try:
         while True:
             try:
