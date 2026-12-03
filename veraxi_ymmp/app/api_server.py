@@ -423,6 +423,16 @@ class APIHandler(http.server.SimpleHTTPRequestHandler):
                 status_code, payload = handle_discover_topics(body)
                 return self.send_json(status_code, payload)
 
+            if path == '/api/topics/packaging-check':
+                from veraxi_ymmp.app.studio_corpus_routes import handle_packaging_check
+                status_code, payload = handle_packaging_check(body)
+                return self.send_json(status_code, payload)
+
+            if path == '/api/topics/retrospective':
+                from veraxi_ymmp.app.studio_corpus_routes import handle_record_retrospective
+                status_code, payload = handle_record_retrospective(body)
+                return self.send_json(status_code, payload)
+
             match = re.match(r'^/api/projects/([^/]+)/sources$', path)
             if match:
                 project_name = urllib.parse.unquote(match.group(1))

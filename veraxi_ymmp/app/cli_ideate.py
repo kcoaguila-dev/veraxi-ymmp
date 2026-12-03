@@ -6,7 +6,7 @@ import json
 import re
 import sys
 from pathlib import Path
-from typing import List, Dict, Any, Optional
+from typing import List, Dict, Any, Optional, Tuple
 
 from veraxi_ymmp.epistemic.edgar_capture import KNOWN_CIKS, resolve_sec_direct_filing
 
@@ -226,6 +226,69 @@ def _write_script_seed(proj_dir: Path, topic: str, archetype_key: str) -> Path:
     return seed_path
 
 
+def _run_packaging_gate(
+    topic: str,
+    archetype_key: str,
+    *,
+    thumbnail_hook: str,
+    strict_reach: bool,
+) -> Dict[str, Any]:
+    """Evaluate Step-0 Reach & Packaging Gates and fail closed if strict_reach is enabled."""
+    from veraxi_ymmp.editorial.topic_discovery import evaluate_packaging_gates
+
+    corpus_path = Path("artifacts/corpus/corpus.json")
+    retro_path = Path("artifacts/corpus/retrospective.json")
+    brief = evaluate_packaging_gates(
+        topic,
+        archetype_key,
+        thumbnail_hook=thumbnail_hook,
+        corpus_path=corpus_path if corpus_path.is_file() else None,
+        retrospective_path=retro_path if retro_path.is_file() else None,
+    )
+    if strict_reach and not brief["passed_minimum"]:
+        failed = [k for k, ok in brief["gates"].items() if not ok]
+        sys.stderr.write(
+            f"Reach Gate blocked '{topic}' ({brief['gates_passed']}/4 passed; failed: {', '.join(failed)}).\n"
+        )
+        sys.exit(1)
+    return brief
+
+
+def _resolve_manifest_sources(
+    target_tickers: List[str],
+) -> Tuple[List[Dict[str, Any]], Dict[str, Any]]:
+    """Resolve SEC EDGAR 10-Q filings for detected tickers, returning (filings, manifest_sources)."""
+    resolved_filings: List[Dict[str, Any]] = []
+    manifest_sources: Dict[str, Any] = {}
+    for ticker in target_tickers:
+        filing = resolve_sec_direct_filing(ticker, form="10-Q")
+        if not filing:
+            continue
+        resolved_filings.append({
+            "ticker": filing.ticker,
+            "cik": filing.cik,
+            "form": filing.form,
+            "filing_date": filing.filing_date,
+            "report_date": filing.report_date,
+            "accession_number": filing.accession_number,
+            "primary_document": filing.primary_document,
+            "ixbrl_url": filing.ixbrl_url,
+            "raw_html_url": filing.raw_html_url,
+        })
+        source_key = f"sec_{filing.ticker.lower()}_{filing.form.lower()}"
+        manifest_sources[source_key] = {
+            "url": filing.ixbrl_url,
+            "raw_html_url": filing.raw_html_url,
+            "accession_number": filing.accession_number,
+            "title": f"{filing.ticker} Form {filing.form} (Report Date: {filing.report_date}, Filed: {filing.filing_date})",
+            "canonical_period": "2026-Q3",
+            "period_start": "2026-07-01",
+            "period_end": filing.report_date,
+            "primary": True,
+        }
+    return resolved_filings, manifest_sources
+
+
 def cmd_ideate(argv: List[str]) -> None:
     """Handle 'veraxi-ymmp ideate' subcommand."""
     parser = argparse.ArgumentParser(
@@ -261,47 +324,39 @@ def cmd_ideate(argv: List[str]) -> None:
         help="Also generate a validated script.json via this ScriptProvider "
         "(flag alone = manual web-chat handoff; 'api' reserved, needs a key)"
     )
+    parser.add_argument(
+        "--thumbnail-hook",
+        type=str,
+        default="",
+        help="Optional <=5-word thumbnail overlay to validate in Step-0 Reach Gate"
+    )
+    parser.add_argument(
+        "--strict-reach",
+        action="store_true",
+        help="Fail closed if fewer than 3 of 4 Step-0 Reach & Packaging Gates pass"
+    )
 
     args = parser.parse_args(argv)
 
     topic = args.topic.strip()
     archetype_key = args.archetype
+    packaging_brief = _run_packaging_gate(
+        topic,
+        archetype_key,
+        thumbnail_hook=args.thumbnail_hook,
+        strict_reach=args.strict_reach,
+    )
+
     proj_dir = Path(args.output) if args.output else Path("projects") / _slugify(topic)
     sources_dir = proj_dir / "sources"
 
     sources_dir.mkdir(parents=True, exist_ok=True)
+    brief_path = proj_dir / "packaging_brief.json"
+    brief_path.write_text(json.dumps(packaging_brief, indent=2, ensure_ascii=False), encoding="utf-8")
 
     # Resolve SEC filings systematically
     target_tickers = args.tickers or _detect_tickers_in_topic(topic)
-    resolved_filings: List[Dict[str, Any]] = []
-
-    manifest_sources: Dict[str, Any] = {}
-    for ticker in target_tickers:
-        filing = resolve_sec_direct_filing(ticker, form="10-Q")
-        if filing:
-            resolved_dict = {
-                "ticker": filing.ticker,
-                "cik": filing.cik,
-                "form": filing.form,
-                "filing_date": filing.filing_date,
-                "report_date": filing.report_date,
-                "accession_number": filing.accession_number,
-                "primary_document": filing.primary_document,
-                "ixbrl_url": filing.ixbrl_url,
-                "raw_html_url": filing.raw_html_url,
-            }
-            resolved_filings.append(resolved_dict)
-            source_key = f"sec_{filing.ticker.lower()}_{filing.form.lower()}"
-            manifest_sources[source_key] = {
-                "url": filing.ixbrl_url,
-                "raw_html_url": filing.raw_html_url,
-                "accession_number": filing.accession_number,
-                "title": f"{filing.ticker} Form {filing.form} (Report Date: {filing.report_date}, Filed: {filing.filing_date})",
-                "canonical_period": "2026-Q3",
-                "period_start": "2026-07-01",
-                "period_end": filing.report_date,
-                "primary": True
-            }
+    resolved_filings, manifest_sources = _resolve_manifest_sources(target_tickers)
 
     # 1. Generate notebooklm_dossier.md with resolved direct links and Reddit warnings
     dossier_content = generate_dossier_markdown(topic, archetype_key, resolved_filings)
@@ -335,6 +390,7 @@ def cmd_ideate(argv: List[str]) -> None:
     if resolved_filings:
         sys.stdout.write(f"  - Resolved {len(resolved_filings)} SEC direct filing accession links!\n")
     sys.stdout.write(f"  - NotebookLM Prompt Pack: {dossier_path}\n")
+    sys.stdout.write(f"  - Packaging Brief ({packaging_brief['gates_passed']}/4): {brief_path}\n")
     sys.stdout.write(f"  - Sources Manifest:       {manifest_path}\n")
     sys.stdout.write(f"  - Script Seed:            {seed_path}\n")
     if args.provider:

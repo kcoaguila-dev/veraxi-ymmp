@@ -213,6 +213,7 @@ def handle_discover_topics(body: Dict[str, Any]) -> Tuple[int, Dict[str, Any]]:
     limit = max(1, min(limit, 15))
 
     corpus_path = _corpus_dir() / "corpus.json"
+    retro_path = _corpus_dir() / "retrospective.json"
     candidates = discover_topics(
         query=query,
         sources=sources,
@@ -220,6 +221,7 @@ def handle_discover_topics(body: Dict[str, Any]) -> Tuple[int, Dict[str, Any]]:
         lang=lang,
         limit_per_source=limit,
         corpus_path=corpus_path,
+        retrospective_path=retro_path,
     )
     return 200, {
         "success": True,
@@ -228,3 +230,49 @@ def handle_discover_topics(body: Dict[str, Any]) -> Tuple[int, Dict[str, Any]]:
         "count": len(candidates),
         "candidates": [c.to_dict() for c in candidates],
     }
+
+
+def handle_packaging_check(body: Dict[str, Any]) -> Tuple[int, Dict[str, Any]]:
+    """Run Step-0 4-Gate Reach & Packaging evaluation for a candidate topic."""
+    from veraxi_ymmp.editorial.topic_discovery import evaluate_packaging_gates
+
+    topic = str(body.get("topic") or "").strip()
+    if not topic:
+        return 400, {"error": "topic is required"}
+    archetype = str(body.get("archetype") or "post_mortem").strip()
+    thumbnail_hook = str(body.get("thumbnail_hook") or "").strip()
+    raw_variants = body.get("title_variants")
+    variants = [str(v).strip() for v in raw_variants if str(v).strip()] if isinstance(raw_variants, list) else None
+    result = evaluate_packaging_gates(
+        topic,
+        archetype,
+        title_variants=variants,
+        thumbnail_hook=thumbnail_hook,
+        corpus_path=_corpus_dir() / "corpus.json",
+        retrospective_path=_corpus_dir() / "retrospective.json",
+    )
+    return 200, {"success": True, **result}
+
+
+def handle_record_retrospective(body: Dict[str, Any]) -> Tuple[int, Dict[str, Any]]:
+    """Record a published video's real-world CTR/AVD/views for future topic ranking."""
+    from veraxi_ymmp.editorial.topic_discovery import record_channel_outcome
+
+    topic = str(body.get("topic") or "").strip()
+    if not topic:
+        return 400, {"error": "topic is required"}
+    archetype = str(body.get("archetype") or "post_mortem").strip()
+    views = int(body.get("views") or 0)
+    ctr = float(body.get("ctr") or 0.0)
+    avd_ratio = float(body.get("avd_ratio") or 0.0)
+    title = str(body.get("title") or "").strip()
+    summary = record_channel_outcome(
+        _corpus_dir() / "retrospective.json",
+        topic=topic,
+        archetype=archetype,
+        views=views,
+        ctr=ctr,
+        avd_ratio=avd_ratio,
+        title=title,
+    )
+    return 200, {"success": True, "archetype_stats": summary["archetype_stats"], "total_videos": len(summary["videos"])}
