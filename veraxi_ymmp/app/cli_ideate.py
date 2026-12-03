@@ -3,10 +3,14 @@ from __future__ import annotations
 
 import argparse
 import json
+import os
 import re
 import sys
 from pathlib import Path
 from typing import List, Dict, Any, Optional, Tuple
+from urllib.error import HTTPError, URLError
+from urllib.parse import quote_plus
+from urllib.request import Request, urlopen
 
 from veraxi_ymmp.epistemic.edgar_capture import KNOWN_CIKS, resolve_sec_direct_filing
 
@@ -50,14 +54,11 @@ def _slugify(text: str) -> str:
     return slug[:50] if slug else "untitled_project"
 
 
-def generate_dossier_markdown(
-    topic: str,
-    archetype_key: str,
+def _format_dossier_sources_block(
     direct_filings: Optional[List[Dict[str, Any]]] = None,
+    topic_sources: Optional[Dict[str, Any]] = None,
 ) -> str:
-    """Generate ready-to-paste NotebookLM prompt pack with multi-turn prompt chaining and Reddit warnings."""
-    arch = ARCHETYPES.get(archetype_key, ARCHETYPES["post_mortem"])
-
+    """Format resolved SEC filings and topic-aligned primary portals for Step 1."""
     filings_block = ""
     if direct_filings:
         filings_block += "3. Primary Authority Filings (Direct Accession Resolved):\n"
@@ -67,8 +68,26 @@ def generate_dossier_markdown(
                 f"     - Interactive iXBRL: {f['ixbrl_url']}\n"
                 f"     - Raw Document (HTML): {f['raw_html_url']}\n"
             )
-    else:
+    if topic_sources:
+        prefix = "4." if direct_filings else "3."
+        filings_block += f"{prefix} Topic-Aligned Primary Sources (Auto-Resolved):\n"
+        for src in topic_sources.values():
+            tier_label = "Primary" if src.get("primary") else "Secondary/Counter"
+            filings_block += f"   - **[{tier_label}] {src['title']}:** {src['url']}\n"
+    if not filings_block:
         filings_block = "3. Upload primary source PDFs/docs into NotebookLM (save copies into `sources/` on disk).\n"
+    return filings_block
+
+
+def generate_dossier_markdown(
+    topic: str,
+    archetype_key: str,
+    direct_filings: Optional[List[Dict[str, Any]]] = None,
+    topic_sources: Optional[Dict[str, Any]] = None,
+) -> str:
+    """Generate ready-to-paste NotebookLM prompt pack with multi-turn prompt chaining and Reddit warnings."""
+    arch = ARCHETYPES.get(archetype_key, ARCHETYPES["post_mortem"])
+    filings_block = _format_dossier_sources_block(direct_filings, topic_sources)
 
     return f"""# 📋 NotebookLM Interrogation Dossier: {topic}
 **Archetype Selected:** {arch['title']}
@@ -80,6 +99,13 @@ def generate_dossier_markdown(
 1. Open [Google NotebookLM](https://notebooklm.google.com).
 2. Create a new notebook titled: `{topic}`.
 {filings_block}
+4. **Native NotebookLM "Discover Sources" Prompt (Topic-Agnostic):**
+   Click **Discover** in the Sources panel and paste:
+   ```text
+   Find primary, authoritative sources on "{topic}" ({arch['title']}).
+   Prioritize official filings, central bank/government reports, court dockets, peer-reviewed studies, and original technical post-mortems.
+   Exclude generic blog summaries, SEO listicles, and AI-rewritten news.
+   ```
 > [!WARNING]
 > **What Reddit & Financial AI Communities Discovered about SEC Links in NotebookLM:**
 > 1. **SEC 403 Bot Block:** SEC EDGAR strictly blocks automated scrapers without a declared compliance User-Agent. Pasting sec.gov URLs as web links into NotebookLM frequently causes 403 Forbidden or blank extracts.
@@ -254,6 +280,243 @@ def _run_packaging_gate(
     return brief
 
 
+_DOMAIN_SOURCE_RULES: Tuple[Tuple[Tuple[str, ...], List[Tuple[str, str, str, bool]]], ...] = (
+    (
+        ("boj", "日銀", "植田", "利上げ", "金融政策", "政策金利", "イールド", "ycc"),
+        [
+            (
+                "boj_speeches_ja",
+                "日本銀行 総裁・審議委員 講演・挨拶 (2026年 公式PDF)",
+                "https://www.boj.or.jp/about/press/koen_2026/index.htm",
+                True,
+            ),
+            (
+                "boj_mpm_decisions",
+                "日本銀行 金融政策決定会合 声明・展望レポート",
+                "https://www.boj.or.jp/mopo/mpmdeci/index.htm",
+                True,
+            ),
+        ],
+    ),
+    (
+        ("yen", "円安", "円高", "為替", "介入", "財務省", "jgb", "国債", "160円", "161円"),
+        [
+            (
+                "mof_fx_intervention",
+                "財務省 外国為替平衡操作の実施状況 (月次・四半期実績)",
+                "https://www.mof.go.jp/policy/international_policy/reference/feio/index.html",
+                True,
+            ),
+            (
+                "mof_jgb_auction",
+                "財務省 国債入札カレンダー・結果",
+                "https://www.mof.go.jp/jgbs/auction/calendar/index.htm",
+                True,
+            ),
+        ],
+    ),
+    (
+        ("fed", "fomc", "frb", "米国金利", "利下げ", "インフレ", "ドル", "treasury", "powell"),
+        [
+            (
+                "fomc_calendars",
+                "Federal Reserve FOMC Statements & Minutes",
+                "https://www.federalreserve.gov/monetarypolicy/fomccalendars.htm",
+                True,
+            ),
+            (
+                "fred_macro_data",
+                "FRED Economic Data (St. Louis Fed Primary Series)",
+                "https://fred.stlouisfed.org/",
+                True,
+            ),
+        ],
+    ),
+    (
+        ("lawsuit", "sue", "antitrust", "patent", "court", "訴訟", "独禁法", "裁判", "特許", "doj", "ftc"),
+        [
+            (
+                "courtlistener_docket",
+                "CourtListener / RECAP Federal Court Dockets",
+                "https://www.courtlistener.com/?q={q}",
+                True,
+            ),
+            (
+                "ftc_cases",
+                "FTC Cases and Proceedings",
+                "https://www.ftc.gov/legal-library/browse/cases-proceedings",
+                True,
+            ),
+        ],
+    ),
+    (
+        ("ipo", "s-1", "上場", "決算", "edinet", "有価証券報告書", "10-k", "10-q", "8-k"),
+        [
+            (
+                "sec_efts_search",
+                "SEC EDGAR Full-Text Search (EFTS)",
+                "https://www.sec.gov/edgar/search/#/q={q}",
+                True,
+            ),
+            (
+                "edinet_fsa",
+                "金融庁 EDINET (有価証券報告書・大量保有報告書)",
+                "https://disclosure2.edinet-fsa.go.jp/",
+                True,
+            ),
+        ],
+    ),
+    (
+        ("outage", "cve", "kernel", "crash", "セキュリティ", "障害", "脆弱性"),
+        [
+            (
+                "nvd_cve_search",
+                "NIST National Vulnerability Database (NVD)",
+                "https://nvd.nist.gov/vuln/search/results?query={q}",
+                True,
+            ),
+        ],
+    ),
+)
+
+
+def _resolve_topic_primary_sources(topic: str, archetype_key: str) -> Dict[str, Any]:
+    """Resolve topic-aligned primary authority portals based on topic keywords."""
+    topic_lower = topic.lower()
+    encoded = quote_plus(topic)
+    resolved: Dict[str, Any] = {}
+
+    for keywords, entries in _DOMAIN_SOURCE_RULES:
+        if any(kw in topic_lower for kw in keywords):
+            for key, title, url_tpl, is_primary in entries:
+                resolved[key] = {
+                    "url": url_tpl.format(q=encoded),
+                    "title": title,
+                    "primary": is_primary,
+                }
+
+    # If the topic is about Japan/US macro (BOJ/Yen), also include Fed FOMC as rate-gap counterpart.
+    if ("boj_speeches_ja" in resolved or "mof_fx_intervention" in resolved) and "fomc_calendars" not in resolved:
+        resolved["fomc_calendars"] = {
+            "url": "https://www.federalreserve.gov/monetarypolicy/fomccalendars.htm",
+            "title": "Federal Reserve FOMC Statements & Minutes (Rate-Gap Counterpart)",
+            "primary": True,
+        }
+
+    if not resolved:
+        if archetype_key == "myth_vs_reality":
+            resolved["google_scholar"] = {
+                "url": f"https://scholar.google.com/scholar?q={encoded}",
+                "title": f"Google Scholar Peer-Reviewed Studies for '{topic}'",
+                "primary": True,
+            }
+            resolved["arxiv_search"] = {
+                "url": f"https://arxiv.org/search/?query={encoded}&searchtype=all",
+                "title": f"arXiv Preprints & Technical Papers for '{topic}'",
+                "primary": True,
+            }
+        elif archetype_key == "david_vs_goliath":
+            resolved["courtlistener_docket"] = {
+                "url": f"https://www.courtlistener.com/?q={encoded}",
+                "title": f"CourtListener / RECAP Federal Dockets for '{topic}'",
+                "primary": True,
+            }
+            resolved["sec_efts_search"] = {
+                "url": f"https://www.sec.gov/edgar/search/#/q={encoded}",
+                "title": f"SEC EDGAR Full-Text Search for '{topic}'",
+                "primary": True,
+            }
+        elif archetype_key == "gold_rush":
+            resolved["fred_macro_data"] = {
+                "url": f"https://fred.stlouisfed.org/searchresults/?st={encoded}",
+                "title": f"FRED Primary Economic Data for '{topic}'",
+                "primary": True,
+            }
+            resolved["sec_efts_search"] = {
+                "url": f"https://www.sec.gov/edgar/search/#/q={encoded}",
+                "title": f"SEC EDGAR Full-Text Search for '{topic}'",
+                "primary": True,
+            }
+        else:  # post_mortem and default
+            resolved["internet_archive"] = {
+                "url": f"https://archive.org/search?query={encoded}",
+                "title": f"Internet Archive Primary Docs & Historical Snapshots for '{topic}'",
+                "primary": True,
+            }
+            resolved["google_scholar"] = {
+                "url": f"https://scholar.google.com/scholar?q={encoded}",
+                "title": f"Google Scholar Post-Mortems & Studies for '{topic}'",
+                "primary": True,
+            }
+    return resolved
+
+
+def _fetch_live_topic_urls(topic: str, limit: int = 4) -> Dict[str, Any]:
+    """Query live discovery (Google News, Reddit, HN) and classify authority tier."""
+    if os.environ.get("PYTEST_CURRENT_TEST") and not os.environ.get("VERAXI_ALLOW_LIVE_IN_TEST"):
+        return {}
+    try:
+        from veraxi_ymmp.editorial.topic_discovery import discover_topics
+        from veraxi_ymmp.epistemic.facts import is_primary_authority_url
+
+        candidates = discover_topics(
+            topic,
+            sources=("google_news", "reddit", "hackernews"),
+            limit_per_source=2,
+        )
+    except Exception:
+        return {}
+
+    live_sources: Dict[str, Any] = {}
+    seen_urls: set[str] = set()
+    for idx, c in enumerate(candidates):
+        url = (c.source_url or "").strip()
+        if not url or url in seen_urls:
+            continue
+        seen_urls.add(url)
+        is_primary = bool(is_primary_authority_url(url))
+        live_sources[f"live_{c.source}_{idx}"] = {
+            "url": url,
+            "title": c.title,
+            "source": c.source,
+            "primary": is_primary,
+        }
+        if len(live_sources) >= limit:
+            break
+    return live_sources
+
+
+def _is_url_reachable(url: str, timeout: float = 5.0) -> bool:
+    """Verify a URL is not a dead 404/410/5xx link before emitting it."""
+    if os.environ.get("PYTEST_CURRENT_TEST") and not os.environ.get("VERAXI_VERIFY_URLS_IN_TEST"):
+        return True
+    headers = {"User-Agent": "veraxi-ymmp/1.0 (+https://github.com/veraxi)"}
+    for method in ("HEAD", "GET"):
+        try:
+            req = Request(url, headers=headers, method=method)
+            with urlopen(req, timeout=timeout) as resp:
+                return int(getattr(resp, "status", 200)) < 400
+        except HTTPError as exc:
+            if exc.code == 405 and method == "HEAD":
+                continue
+            return exc.code not in (404, 410) and exc.code < 500
+        except (URLError, OSError, ValueError):
+            return False
+    return False
+
+
+def _filter_reachable_sources(sources: Dict[str, Any]) -> Dict[str, Any]:
+    """Strip any 404/unreachable URLs so dead links never reach manifest.json or dossier."""
+    verified: Dict[str, Any] = {}
+    for key, entry in sources.items():
+        url = entry.get("url", "")
+        if url and _is_url_reachable(url):
+            verified[key] = entry
+        else:
+            sys.stderr.write(f"Skipped unreachable/404 source '{key}': {url}\n")
+    return verified
+
+
 def _resolve_manifest_sources(
     target_tickers: List[str],
 ) -> Tuple[List[Dict[str, Any]], Dict[str, Any]]:
@@ -354,29 +617,31 @@ def cmd_ideate(argv: List[str]) -> None:
     brief_path = proj_dir / "packaging_brief.json"
     brief_path.write_text(json.dumps(packaging_brief, indent=2, ensure_ascii=False), encoding="utf-8")
 
-    # Resolve SEC filings systematically
+    # Resolve SEC filings systematically, then align topic-specific primary portals + live URLs
     target_tickers = args.tickers or _detect_tickers_in_topic(topic)
     resolved_filings, manifest_sources = _resolve_manifest_sources(target_tickers)
+    topic_sources = _resolve_topic_primary_sources(topic, archetype_key) if not manifest_sources else {}
+    live_sources = _fetch_live_topic_urls(topic)
+    if live_sources:
+        topic_sources.update(live_sources)
+    if topic_sources:
+        topic_sources = _filter_reachable_sources(topic_sources)
+    if not manifest_sources:
+        manifest_sources = topic_sources
+    elif live_sources:
+        manifest_sources = {**manifest_sources, **_filter_reachable_sources(live_sources)}
 
     # 1. Generate notebooklm_dossier.md with resolved direct links and Reddit warnings
-    dossier_content = generate_dossier_markdown(topic, archetype_key, resolved_filings)
+    dossier_content = generate_dossier_markdown(
+        topic,
+        archetype_key,
+        resolved_filings,
+        topic_sources=topic_sources,
+    )
     dossier_path = proj_dir / "notebooklm_dossier.md"
     dossier_path.write_text(dossier_content, encoding="utf-8")
 
     # 2. Generate sources/manifest.json
-    if not manifest_sources:
-        manifest_sources = {
-            "primary_anchor_doc": {
-                "url": "https://www.sec.gov/Archives/edgar/data/0000000000/primary_anchor_doc.pdf",
-                "title": "Primary Anchor Doc (Official Report / Whitepaper / Court Filing)",
-                "primary": True
-            },
-            "counter_analysis": {
-                "url": "https://nvd.nist.gov/vuln/detail/CVE-2026-0001",
-                "title": "Counter-Perspective or Dissenting Analysis",
-                "primary": False
-            }
-        }
     manifest_path = sources_dir / "manifest.json"
     # Top-level provenance metadata sits alongside the source map, like the
     # primary_domains / entity_aliases keys fact_audit reads from this file.
