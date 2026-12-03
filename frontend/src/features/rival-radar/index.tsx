@@ -2,7 +2,11 @@ import React, { useEffect, useState } from 'react';
 import { api, apiUrl } from '../../shared/api';
 import type { CorpusData, PatternLibrary } from '../../shared/types';
 
-export const RivalRadar: React.FC = () => {
+interface RivalRadarProps {
+  onAdoptTopic?: (topic: string, archetype: string, sourceUrl?: string) => void;
+}
+
+export const RivalRadar: React.FC<RivalRadarProps> = ({ onAdoptTopic }) => {
   const [channelsInput, setChannelsInput] = useState('');
   const [minRatio, setMinRatio] = useState(3.0);
   const [corpus, setCorpus] = useState<CorpusData | null>(null);
@@ -274,14 +278,31 @@ export const RivalRadar: React.FC = () => {
                       {item.views.toLocaleString()} views
                     </span>
                   </div>
-                  <div className="p-2.5 flex flex-col gap-1">
-                    <div className="text-[11.5px] font-bold text-[#F8FAFC] leading-snug line-clamp-2">
-                      {item.title}
+                  <div className="p-2.5 flex flex-col gap-1.5 flex-1 justify-between">
+                    <div className="space-y-1">
+                      <div className="text-[11.5px] font-bold text-[#F8FAFC] leading-snug line-clamp-2">
+                        {item.title}
+                      </div>
+                      <div className="text-[10.5px] text-[#94A3B8] flex items-center justify-between">
+                        <span className="truncate">{item.channel_title}</span>
+                        <span className="font-mono shrink-0">{item.published_at.slice(0, 10)}</span>
+                      </div>
                     </div>
-                    <div className="text-[10.5px] text-[#94A3B8] flex items-center justify-between">
-                      <span className="truncate">{item.channel_title}</span>
-                      <span className="font-mono shrink-0">{item.published_at.slice(0, 10)}</span>
-                    </div>
+                    {onAdoptTopic && (
+                      <button
+                        type="button"
+                        onClick={() =>
+                          onAdoptTopic(
+                            item.title,
+                            'post_mortem',
+                            item.video_id ? `https://www.youtube.com/watch?v=${item.video_id}` : undefined,
+                          )
+                        }
+                        className="mt-1 h-[26px] w-full rounded-[5px] bg-[#065F46] hover:bg-[#059669] text-white text-[11px] font-bold transition-colors"
+                      >
+                        💡 この切り口でDossier作成
+                      </button>
+                    )}
                   </div>
                 </div>
               );

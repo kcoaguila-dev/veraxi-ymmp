@@ -67,6 +67,12 @@ export const App: React.FC = () => {
   const [activeStep, setActiveStep] = useState(0)
   const [showDev, setShowDev] = useState(false)
   const [showRivalRadar, setShowRivalRadar] = useState(false)
+  const [adoptedTopic, setAdoptedTopic] = useState<{
+    topic: string
+    archetype: string
+    sourceUrl?: string
+    nonce: number
+  } | null>(null)
   return (
     <ErrorBoundary>
       <div className="flex flex-col h-full bg-[#0B0F19] text-[#F8FAFC] font-sans select-none">
@@ -118,7 +124,13 @@ export const App: React.FC = () => {
         </nav>
         {showRivalRadar ? (
           <main className="flex-1 overflow-hidden p-4 xl:p-5">
-            <RivalRadar />
+            <RivalRadar
+              onAdoptTopic={(topic, archetype, sourceUrl) => {
+                setAdoptedTopic({ topic, archetype, sourceUrl, nonce: Date.now() });
+                setShowRivalRadar(false);
+                setActiveStep(0);
+              }}
+            />
           </main>
         ) : showDev ? (
           <main className="flex-1 overflow-hidden p-4 xl:p-5">
@@ -131,7 +143,10 @@ export const App: React.FC = () => {
             {/* ResearchDossier stays mounted (hidden) on other steps so
                 un-ingested evidence/dialogue drafts survive step changes. */}
             <div className={activeStep === 0 ? 'h-full' : 'hidden'}>
-              <ResearchDossier onIngestDone={() => setActiveStep(1)} />
+              <ResearchDossier
+                adoptedTopic={adoptedTopic}
+                onIngestDone={() => setActiveStep(1)}
+              />
             </div>
             {activeStep !== 0 && <StoryboardScript />}
           </section>

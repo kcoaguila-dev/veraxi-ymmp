@@ -365,3 +365,22 @@ export interface CorpusResponse {
   channels: string[];
   has_api_key?: boolean;
 }
+
+export interface TopicCandidate {
+  title: string;
+  source: 'youtube_suggest' | 'reddit' | 'google_news' | 'hackernews' | 'rival_outlier' | string;
+  source_url: string | null;
+  signal_score: number;
+  signal_label: string;
+  suggested_archetype: string;
+  angle_pitch: string;
+  tags: string[];
+}
+
+export interface TopicDiscoverResult {
+  success: boolean;
+  query: string;
+  subreddit: string;
+  count: number;
+  candidates: TopicCandidate[];
+}

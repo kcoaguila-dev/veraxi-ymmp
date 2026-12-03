@@ -418,6 +418,11 @@ class APIHandler(http.server.SimpleHTTPRequestHandler):
                 status_code, payload = handle_ideate(body)
                 return self.send_json(status_code, payload)
 
+            if path == '/api/topics/discover':
+                from veraxi_ymmp.app.studio_corpus_routes import handle_discover_topics
+                status_code, payload = handle_discover_topics(body)
+                return self.send_json(status_code, payload)
+
             match = re.match(r'^/api/projects/([^/]+)/sources$', path)
             if match:
                 project_name = urllib.parse.unquote(match.group(1))

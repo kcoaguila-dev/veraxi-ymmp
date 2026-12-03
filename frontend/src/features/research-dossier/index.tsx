@@ -1,7 +1,8 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { useStudioStore } from '../../shared/store';
 import { api } from '../../shared/api';
-import type { SourcesResult, ClipsState, ClipIngestStatus, PackagingData, PackagingAxis } from '../../shared/types';
+import type { SourcesResult, ClipsState, ClipIngestStatus, PackagingData, PackagingAxis, TopicCandidate } from '../../shared/types';
+import { TopicFinder } from './TopicFinder';
 
 const ARCHETYPES: Array<{ key: string; label: string }> = [
   { key: 'post_mortem', label: 'Post-Mortem / 失敗の解剖' },
@@ -24,9 +25,10 @@ function fileToBase64(file: File): Promise<string> {
 
 interface ResearchDossierProps {
   onIngestDone?: () => void;
+  adoptedTopic?: { topic: string; archetype: string; sourceUrl?: string; nonce: number } | null;
 }
 
-export const ResearchDossier: React.FC<ResearchDossierProps> = ({ onIngestDone }) => {
+export const ResearchDossier: React.FC<ResearchDossierProps> = ({ onIngestDone, adoptedTopic }) => {
   const { activeProjectName, loadProjects, setActiveProject, refreshMedia, workspacePath } = useStudioStore();
   const [topic, setTopic] = useState('');
   const [archetype, setArchetype] = useState('post_mortem');
@@ -36,6 +38,25 @@ export const ResearchDossier: React.FC<ResearchDossierProps> = ({ onIngestDone }
   const [prePackaging, setPrePackaging] = useState<PackagingData | null>(null);
   const [isPrePackaging, setIsPrePackaging] = useState(false);
   const [prePkgMsg, setPrePkgMsg] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (adoptedTopic && adoptedTopic.topic) {
+      setTopic(adoptedTopic.topic);
+      if (adoptedTopic.archetype) {
+        setArchetype(adoptedTopic.archetype);
+      }
+    }
+  }, [adoptedTopic]);
+
+  const handleSelectCandidate = (cand: TopicCandidate) => {
+    setTopic(cand.title);
+    if (cand.suggested_archetype) {
+      setArchetype(cand.suggested_archetype);
+    }
+    if (cand.source_url) {
+      setSourceUrl(cand.source_url);
+    }
+  };
 
   const handlePreScriptPackaging = async () => {
     if (!activeProjectName) return;
@@ -287,6 +308,7 @@ export const ResearchDossier: React.FC<ResearchDossierProps> = ({ onIngestDone }
         {/* Step 1: Topic ideation */}
         <section className="space-y-2.5">
           <h3 className="text-[13px] font-extrabold text-[#34D399]">Step 1 — トピック &amp; Dossier 生成</h3>
+          <TopicFinder onSelectTopic={handleSelectCandidate} />
           <input
             value={topic}
             onChange={(e) => setTopic(e.target.value)}

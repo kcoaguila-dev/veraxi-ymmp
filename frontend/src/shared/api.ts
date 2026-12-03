@@ -5,7 +5,7 @@ import type {
   NotebooklmVerifyResult, DevPackResult, DevApplyStatus,
   ClipsState, ClipIngestStatus,
   PackagingData, PackagingPair, PackagingAxis,
-  CorpusResponse, PatternLibrary
+  CorpusResponse, PatternLibrary, TopicDiscoverResult
 } from './types.ts';
 
 interface TauriInternals {
@@ -157,6 +157,18 @@ export const api = {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({ topic, archetype, project_name: projectName || undefined })
+  }),
+
+  discoverTopics: (payload: {
+    query?: string;
+    subreddit?: string;
+    sources?: string[];
+    lang?: string;
+    limit_per_source?: number;
+  }) => fetchAPI<TopicDiscoverResult>('/api/topics/discover', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(payload)
   }),
 
   getSources: (name: string) => fetchAPI<SourcesResult>(`/api/projects/${encodeURIComponent(name)}/sources`),

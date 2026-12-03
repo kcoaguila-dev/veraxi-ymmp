@@ -195,3 +195,36 @@ def resolve_corpus_thumbnail(filename: str) -> Optional[Path]:
     if candidate.parent != thumb_dir or not candidate.is_file():
         return None
     return candidate
+
+
+def handle_discover_topics(body: Dict[str, Any]) -> Tuple[int, Dict[str, Any]]:
+    """Discover topic-agnostic video candidates across public & local feeds."""
+    from veraxi_ymmp.editorial.topic_discovery import discover_topics
+
+    query = str(body.get("query") or "").strip()
+    subreddit = str(body.get("subreddit") or "").strip()
+    lang = str(body.get("lang") or "ja").strip()
+    raw_sources = body.get("sources")
+    if isinstance(raw_sources, list) and raw_sources:
+        sources = [str(s).strip() for s in raw_sources if str(s).strip()]
+    else:
+        sources = ["youtube_suggest", "reddit", "google_news", "hackernews", "rival_outlier"]
+    limit = int(body.get("limit_per_source") or 6)
+    limit = max(1, min(limit, 15))
+
+    corpus_path = _corpus_dir() / "corpus.json"
+    candidates = discover_topics(
+        query=query,
+        sources=sources,
+        subreddit=subreddit,
+        lang=lang,
+        limit_per_source=limit,
+        corpus_path=corpus_path,
+    )
+    return 200, {
+        "success": True,
+        "query": query,
+        "subreddit": subreddit,
+        "count": len(candidates),
+        "candidates": [c.to_dict() for c in candidates],
+    }
