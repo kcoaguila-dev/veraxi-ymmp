@@ -113,6 +113,7 @@ Every video project MUST be executed continuously through all 5 steps without ha
    `veraxi-ymmp ingest-script projects/<slug>/dialogue_raw.md -o projects/<slug>/script.json`
 3. **Epistemic Fact Audit & Retention Pacing Gate:**
    `veraxi-ymmp validate projects/<slug>/script.json --audit-facts --audit-pacing`
+   - *Post-Rewrite NotebookLM Verification Gate (HITL):* Whenever `dialogue_raw.md` or `script.json` is newly authored or substantially rewritten, `validate --audit-facts` generates `projects/<slug>/notebooklm_verify_prompt.md`. **Pause before `veraxi-ymmp run`** and present the copy-paste NotebookLM verification prompt to the user so they can confirm every spoken claim, framing, and number against their NotebookLM sources (unless the user explicitly waives it).
 4. **Full Multi-Target Compilation & Loudness Normalization:**
    `veraxi-ymmp thumbnail projects/<slug>/ --packaging`
    `veraxi-ymmp thumbnail projects/<slug>/ --select <curiosity|result|loss>`

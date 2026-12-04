@@ -684,7 +684,38 @@ def audit_project_facts(
         ),
         encoding="utf-8",
     )
+    if script_data:
+        write_nlm_verify_prompt(project_dir, script_data)
     return FactAuditOutcome(results, gate_failures(results), report_path, dialectical=dialectical_outcome)
+
+
+def write_nlm_verify_prompt(project_dir: Path, script_data: List[Dict[str, Any]]) -> Path:
+    """Write a copy-paste NotebookLM verification prompt for all spoken dialogue lines."""
+    lines = [
+        "# NotebookLM 一次資料ファクトチェック用プロンプト",
+        "",
+        "以下を NotebookLM にそのまま貼り付けて、台本内のすべての数値・事実・因果関係が一次資料と一致しているか検証してください。",
+        "",
+        "---",
+        "",
+        "```text",
+        "アップロード済みの一次資料のみを根拠として、以下の動画台本の全セリフを厳格にファクトチェックしてください。",
+        "推測や外部知識は使わず、各主張について以下の形式で回答してください：",
+        "1. 【判定】SUPPORTED（一次資料と完全一致） / OVERSTATED（誇張・ニュアンスの飛躍あり） / UNSUPPORTED（資料に記載なし・誤り）",
+        "2. 【該当する一次資料の原文引用とページ番号】",
+        "3. 【修正案】（OVERSTATED または UNSUPPORTED の場合のみ、一次資料に忠実な表現へ修正）",
+        "",
+        "--- 台本（全セリフ） ---",
+    ]
+    for idx, cut in enumerate(script_data):
+        char = str(cut.get("character") or "").strip()
+        text = str(cut.get("text") or "").strip()
+        if text:
+            lines.append(f"[{idx}] {char}: {text}")
+    lines.extend(["```", ""])
+    dest = project_dir / "notebooklm_verify_prompt.md"
+    dest.write_text("\n".join(lines), encoding="utf-8")
+    return dest
 
 
 def draft_project_claims(
