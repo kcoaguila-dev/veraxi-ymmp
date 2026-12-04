@@ -114,9 +114,19 @@ def title_thumbnail_overlap(title: str, config: ThumbnailConfig) -> float:
     return round(shared / len(bigrams), 3)
 
 
-def score_title(title: str, topic: str = "") -> Tuple[int, List[str]]:
-    """Title rubric, 0-40. Mirrors the repo's evaluate_title rules."""
+def score_title(
+    title: str,
+    topic: str = "",
+    patterns: Optional[Dict[str, Any]] = None,
+) -> Tuple[int, List[str]]:
+    """Title rubric, 0-40. Adapts to rival patterns (hook-first vs prefix-tag)."""
     issues: List[str] = []
+    title = (title or "").strip()
+    if not title:
+        issues.append("タイトルが空です")
+        return 0, issues
+
+    prefer_hook_first = bool(patterns and patterns.get("prefer_hook_first"))
     score = 0
     n = len(title)
     if n > TITLE_HARD_MAX_CHARS:
@@ -131,10 +141,19 @@ def score_title(title: str, topic: str = "") -> Tuple[int, List[str]]:
     else:
         score += 5
         issues.append(f"タイトルが短すぎます({n}字)")
-    if title.startswith("【"):
-        score += 8
+
+    if prefer_hook_first:
+        if not title.startswith("【"):
+            score += 8
+        else:
+            score += 4
+            issues.append("先頭【タグ】よりフック・数字先頭型が有利です")
     else:
-        issues.append("先頭にジャンルタグ【ずんだもん解説】がありません")
+        if title.startswith("【"):
+            score += 8
+        else:
+            issues.append("先頭にジャンルタグ【ずんだもん解説】がありません")
+
     body = title.split("】", 1)[-1] if title.startswith("【") else title
     has_digit = any(ch.isdigit() for ch in title)
     has_curiosity = any(m in body for m in CURIOSITY_MARKERS)
@@ -241,9 +260,10 @@ def score_pair(
     config: ThumbnailConfig,
     topic: str = "",
     image_qa: Optional[Dict[str, Any]] = None,
+    patterns: Optional[Dict[str, Any]] = None,
 ) -> Tuple[Dict[str, int], int, List[str]]:
     """Full pair scorecard /100. Heuristic ranking only — not a CTR prediction."""
-    s_title, i_title = score_title(title, topic)
+    s_title, i_title = score_title(title, topic, patterns=patterns)
     s_text, i_text = score_thumbnail_text(config)
     s_comp, i_comp = score_complementarity(title, config)
     s_emo, i_emo = score_emotion(config)
@@ -373,16 +393,58 @@ def build_axis_configs(
     return configs
 
 
-def extract_packaging_inputs(project_dir: Union[str, Path]) -> Tuple[ThumbnailConfig, str, str]:
+def _score_slide_metric(metric_text: str) -> int:
+    """Rank shock metrics so large yen/dollar/0-yen/percent figures beat generic headers."""
+    if not metric_text:
+        return 0
+    s = 1
+    if any(u in metric_text for u in ("兆", "億", "万", "0円", "ゼロ")):
+        s += 4
+    if any(u in metric_text for u in ("%", "倍", "pt")):
+        s += 2
+    if any(ch.isdigit() for ch in metric_text):
+        s += 1
+    return s
+
+
+def extract_packaging_inputs(
+    project_dir: Union[str, Path],
+    patterns: Optional[Dict[str, Any]] = None,
+) -> Tuple[ThumbnailConfig, str, str]:
     """
-    (base_config, topic, metric) from project artifacts only.
-    Topic = first broll slide title, else the thumbnail line1, else dir name.
-    Metric = first slide hero_metric, else config stat/metric fields, else "".
+    (base_config, topic, metric) from project artifacts.
+    Prefers packaging_brief.json / dialogue_raw.md H1 for topic, scans all slides
+    in broll_manifest.json for the highest-impact metric, and resolves relative
+    thumbnail asset paths against project_dir.
     """
     proj = Path(project_dir).resolve()
     base = auto_extract_thumbnail_config(proj)
+    for attr in ("bg_path", "subject_image_path", "brand_logo_path", "brand_symbol_path"):
+        val = getattr(base, attr, None)
+        if isinstance(val, str) and val.strip() and not Path(val).is_absolute():
+            cand = proj / val
+            if cand.exists():
+                setattr(base, attr, str(cand))
+
     topic = ""
+    brief_path = proj / "packaging_brief.json"
+    if brief_path.is_file():
+        try:
+            brief = json.loads(brief_path.read_text(encoding="utf-8-sig"))
+            topic = str(brief.get("topic") or "").strip()
+        except Exception:
+            pass
+    if not topic:
+        raw_md = proj / "dialogue_raw.md"
+        if raw_md.is_file():
+            for line in raw_md.read_text(encoding="utf-8-sig").splitlines():
+                if line.startswith("# "):
+                    topic = line[2:].strip()
+                    break
+
     metric = (base.stat_callout or base.metric_highlight or "").strip()
+    best_metric_score = _score_slide_metric(metric)
+    best_slide_img: Optional[Path] = None
     manifest_path = proj / "broll_manifest.json"
     if manifest_path.is_file():
         try:
@@ -392,17 +454,25 @@ def extract_packaging_inputs(project_dir: Union[str, Path]) -> Tuple[ThumbnailCo
                 if not isinstance(slide, dict):
                     continue
                 slide_topic = str(slide.get("title") or slide.get("hero_title") or "").strip()
-                if not slide_topic:
-                    continue
-                topic = slide_topic
+                if not topic and slide_topic:
+                    topic = slide_topic
                 slide_metric = str(slide.get("hero_metric") or "").strip()
-                if slide_metric:
+                m_score = _score_slide_metric(slide_metric)
+                fname = str(slide.get("filename") or "").strip()
+                slide_file = (proj / "broll" / fname) if fname else None
+                if m_score > best_metric_score:
+                    best_metric_score = m_score
                     metric = slide_metric
-                break
+                    if slide_file and slide_file.is_file():
+                        best_slide_img = slide_file
+                elif best_slide_img is None and slide_file and slide_file.is_file():
+                    best_slide_img = slide_file
         except Exception as e:
             logger.warning("Failed to read broll_manifest.json in %s: %s", proj, e)
     if not topic:
         topic = (base.title_line1 or "").strip() or proj.name
+    if not base.subject_image_path and best_slide_img is not None and patterns and patterns.get("scene_grounded_bg", True):
+        base.subject_image_path = str(best_slide_img)
     return base, topic, metric
 
 
@@ -432,7 +502,7 @@ def generate_packaging(
         raise FileNotFoundError(f"Project directory '{project_dir}' not found.")
     resolved_patterns = _resolve_patterns_path(proj, patterns_path)
     patterns = load_patterns(resolved_patterns)
-    base, topic, metric = extract_packaging_inputs(proj)
+    base, topic, metric = extract_packaging_inputs(proj, patterns=patterns)
     titles = build_axis_titles(topic, metric, patterns=patterns)
     configs = build_axis_configs(base, metric, patterns=patterns)
     out_dir = proj / "packaging"
@@ -444,7 +514,7 @@ def generate_packaging(
         img_path = out_dir / f"thumbnail_{axis}.png"
         generate_thumbnail(cfg, img_path)
         image_qa = analyze_thumbnail_image(img_path)
-        scores, total, issues = score_pair(titles[axis], cfg, topic, image_qa)
+        scores, total, issues = score_pair(titles[axis], cfg, topic, image_qa, patterns=patterns)
         if is_generic_slop(cfg.title_line2, patterns.get("anti_slop_phrases")):
             issues.append("サムネ2行目が汎用テンプレート表現です")
         pairs.append(

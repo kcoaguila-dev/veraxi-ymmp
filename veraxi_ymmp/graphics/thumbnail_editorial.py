@@ -413,6 +413,81 @@ def _draw_editorial_headline(
             draw_fukuro_text(draw, (70, y_line2), t2, f2, fill_color=(250, 204, 21, 255), stroke_w=sw2)
 
 
+def draw_gradient_fukuro_text(
+    canvas: Image.Image,
+    xy: Tuple[int, int],
+    text: str,
+    font: Any,
+    top_color: Tuple[int, int, int, int],
+    bottom_color: Tuple[int, int, int, int],
+    inner_stroke_color: Tuple[int, int, int, int] = (10, 12, 18, 255),
+    outer_rim_color: Tuple[int, int, int, int] = (255, 255, 255, 235),
+    stroke_w: int = 22,
+    outer_rim_w: int = 5,
+    shadow_offset: Tuple[int, int] = (12, 16),
+    shadow_alpha: int = 235,
+) -> None:
+    """
+    Renders pro TV/YouTube-style multi-rim gradient Fukuro-moji (袋文字):
+    1. Deep offset drop shadow
+    2. Crisp outer rim (white/gold) for separation from busy photos
+    3. Thick dark inner stroke
+    4. Vertical linear gradient fill
+    """
+    if not text:
+        return
+    tx, ty = xy
+    sx, sy = shadow_offset
+    layer = Image.new("RGBA", canvas.size, (0, 0, 0, 0))
+    ldraw = ImageDraw.Draw(layer)
+
+    ldraw.text(
+        (tx + sx, ty + sy),
+        text,
+        font=font,
+        fill=(0, 0, 0, shadow_alpha),
+        stroke_width=stroke_w + outer_rim_w + 6,
+        stroke_fill=(0, 0, 0, shadow_alpha),
+    )
+    if outer_rim_w > 0:
+        ldraw.text(
+            (tx, ty),
+            text,
+            font=font,
+            fill=outer_rim_color,
+            stroke_width=stroke_w + outer_rim_w,
+            stroke_fill=outer_rim_color,
+        )
+    ldraw.text(
+        (tx, ty),
+        text,
+        font=font,
+        fill=inner_stroke_color,
+        stroke_width=stroke_w,
+        stroke_fill=inner_stroke_color,
+    )
+    canvas.alpha_composite(layer)
+
+    mask = Image.new("L", canvas.size, 0)
+    mdraw = ImageDraw.Draw(mask)
+    mdraw.text((tx, ty), text, font=font, fill=255)
+    bbox = mask.getbbox()
+    if not bbox:
+        return
+    x0, y0, x1, y1 = bbox
+    gh = max(1, y1 - y0)
+    grad = Image.new("RGBA", (max(1, x1 - x0), gh), (0, 0, 0, 0))
+    gdraw = ImageDraw.Draw(grad)
+    for row in range(gh):
+        t = row / max(1, gh - 1)
+        col = tuple(int(top_color[i] + (bottom_color[i] - top_color[i]) * t) for i in range(4))
+        gdraw.line([(0, row), (grad.width, row)], fill=col)
+    full_grad = Image.new("RGBA", canvas.size, (0, 0, 0, 0))
+    full_grad.paste(grad, (x0, y0))
+    full_grad.putalpha(mask)
+    canvas.alpha_composite(full_grad)
+
+
 def render_rival_fullbleed_layout(
     config: Any,
     font_path: Optional[str],
@@ -427,7 +502,6 @@ def render_rival_fullbleed_layout(
        never collides with the character, with zero pill badges or small text.
     """
     from veraxi_ymmp.graphics.thumbnail import (
-        draw_fukuro_text,
         fit_font_to_width,
         resolve_character_face,
     )
@@ -440,49 +514,79 @@ def render_rival_fullbleed_layout(
     else:
         canvas = create_editorial_backdrop(w, h, accent_rgb=(220, 38, 38), danger_rgb=(234, 179, 8))
 
-    # Subtle bottom-only gradient scrim so lower headline pops without darkening the scene
+    # Bottom-left dark scrim so headline pops sharply without darkening the whole photo
     scrim = Image.new("RGBA", (w, h), (0, 0, 0, 0))
     sdraw = ImageDraw.Draw(scrim)
-    scrim_top = int(h * 0.52)
+    scrim_top = int(h * 0.44)
     for row in range(scrim_top, h):
-        alpha = int(145 * ((row - scrim_top) / max(1, h - scrim_top)))
+        alpha = int(180 * ((row - scrim_top) / max(1, h - scrim_top)))
         sdraw.line([(0, row), (w, row)], fill=(5, 8, 16, alpha))
     canvas = Image.alpha_composite(canvas, scrim)
 
-    # Right-side expressive mascot (no thick sticker rim over full-bleed scenes)
+    # Right-side expressive mascot with crisp sticker rim for separation from photo
     char_name = getattr(config, "character", "ずんだもん") or "ずんだもん"
     char_emo = getattr(config, "emotion", "surprised") or "surprised"
     char_mouth = getattr(config, "mouth_open", True)
     char_path = resolve_character_face(char_name, char_emo, char_mouth)
+    char_left_x = w - 640
 
     if char_path and char_path.exists():
         sticker = render_character_sticker(
             char_path,
             target_h=int(1280 * getattr(config, "character_scale", 1.0)),
-            stroke_width=0,
+            stroke_width=14,
             flip=False,
         )
         if sticker:
             cx = w - sticker["width"] + 90
             cy = 45
             canvas.paste(sticker["shadow"], (cx - 10, cy + 14), sticker["shadow"])
+            canvas.paste(sticker["rim"], (cx, cy), sticker["rim"])
             canvas.paste(sticker["resized"], (cx, cy), sticker["resized"])
+            char_left_x = max(1060, cx + 40)
 
-    draw = ImageDraw.Draw(canvas)
-    # Span nearly full-width across the lower frame (in front of character's lower body)
-    # so the headline stays massive and legible at mobile postage-stamp size.
-    headline_max_w = w - 130
+    headline_max_w = max(620, char_left_x - 85)
     t1 = (getattr(config, "title_line1", "") or "").strip()
     t2 = (getattr(config, "title_line2", "") or "").strip()
 
     if t1 and t2:
         f1, s1 = fit_font_to_width(t1, 165, headline_max_w, font_path, font_index)
-        f2, s2 = fit_font_to_width(t2, 200, headline_max_w, font_path, font_index)
-        draw_fukuro_text(draw, (65, 565), t1, f1, fill_color=(255, 255, 255, 255), stroke_w=max(14, int(s1 * 0.14)))
-        draw_fukuro_text(draw, (65, 765), t2, f2, fill_color=(250, 204, 21, 255), stroke_w=max(16, int(s2 * 0.14)))
+        f2, s2 = fit_font_to_width(t2, 225, headline_max_w, font_path, font_index)
+        draw_gradient_fukuro_text(
+            canvas,
+            (65, 530),
+            t1,
+            f1,
+            top_color=(255, 255, 255, 255),
+            bottom_color=(215, 228, 245, 255),
+            outer_rim_color=(220, 38, 38, 220),
+            stroke_w=max(14, int(s1 * 0.13)),
+            outer_rim_w=5,
+        )
+        draw_gradient_fukuro_text(
+            canvas,
+            (65, 730),
+            t2,
+            f2,
+            top_color=(255, 244, 100, 255),
+            bottom_color=(255, 138, 0, 255),
+            outer_rim_color=(255, 255, 255, 240),
+            stroke_w=max(16, int(s2 * 0.13)),
+            outer_rim_w=6,
+        )
     elif t1 or t2:
         single = t1 or t2
         f, s = fit_font_to_width(single, 240, headline_max_w, font_path, font_index)
-        draw_fukuro_text(draw, (65, 745), single, f, fill_color=(250, 204, 21, 255), stroke_w=max(18, int(s * 0.14)))
+        draw_gradient_fukuro_text(
+            canvas,
+            (65, 725),
+            single,
+            f,
+            top_color=(255, 244, 100, 255),
+            bottom_color=(255, 138, 0, 255),
+            outer_rim_color=(255, 255, 255, 240),
+            stroke_w=max(18, int(s * 0.13)),
+            outer_rim_w=6,
+        )
 
     return canvas

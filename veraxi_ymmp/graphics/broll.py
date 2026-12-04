@@ -388,27 +388,28 @@ def render_metric_slide(
     hero_font = _fit_font(draw, hero_metric, fonts["hero"], max_width=card_inner_w, base_size=64, min_size=36)
     draw.text((x1 + 36, metric_y), hero_metric, font=hero_font, fill=theme_color, anchor="lm")
 
-    pill_base_font = _load_broll_font(34, bold=True) if is_vertical else fonts["hero_sub"]
-    pill_font = _fit_font(
-        draw,
-        status_pill,
-        pill_base_font,
-        max_width=card_inner_w - 40,
-        base_size=34 if is_vertical else 30,
-        min_size=22,
-    )
-    status_w = draw.textlength(status_pill, font=pill_font) + 44
-    bg_col, out_col, txt_col = get_status_colors(theme_color)
-    pill_y = metric_y + (96 if is_vertical else 88)
-    pill_half_h = 34 if is_vertical else 32
-    draw.rounded_rectangle(
-        [x1 + 36, pill_y - pill_half_h, x1 + 36 + status_w, pill_y + pill_half_h],
-        radius=12,
-        fill=bg_col,
-        outline=out_col,
-        width=2,
-    )
-    draw.text((x1 + 36 + status_w / 2, pill_y), status_pill, font=pill_font, fill=txt_col, anchor="mm")
+    if status_pill:
+        pill_base_font = _load_broll_font(34, bold=True) if is_vertical else fonts["hero_sub"]
+        pill_font = _fit_font(
+            draw,
+            status_pill,
+            pill_base_font,
+            max_width=card_inner_w - 40,
+            base_size=34 if is_vertical else 30,
+            min_size=22,
+        )
+        status_w = draw.textlength(status_pill, font=pill_font) + 44
+        bg_col, out_col, txt_col = get_status_colors(theme_color)
+        pill_y = metric_y + (96 if is_vertical else 88)
+        pill_half_h = 34 if is_vertical else 32
+        draw.rounded_rectangle(
+            [x1 + 36, pill_y - pill_half_h, x1 + 36 + status_w, pill_y + pill_half_h],
+            radius=12,
+            fill=bg_col,
+            outline=out_col,
+            width=2,
+        )
+        draw.text((x1 + 36 + status_w / 2, pill_y), status_pill, font=pill_font, fill=txt_col, anchor="mm")
 
     # 2. Single Clean Impact Banner
     tag = impact_tag
@@ -804,7 +805,8 @@ def render_from_manifest(
                     cards.append((c.get("num", ""), c.get("title", ""), col))
             render_overview_slide(
                 out_path=dest, title=spec.get("title", ""), cards=cards,
-                conclusion_tag=spec.get("conclusion_tag", ""), conclusion_text=spec.get("conclusion_text", ""),
+                conclusion_tag=spec.get("conclusion_tag") or spec.get("impact_tag") or "",
+                conclusion_text=spec.get("conclusion_text") or spec.get("impact_text") or "",
                 theme_color=theme_color, is_vertical=spec_vertical,
             )
         elif stype == "metric":
@@ -820,10 +822,10 @@ def render_from_manifest(
                 )
             render_metric_slide(
                 out_path=dest, title=spec.get("title", ""), step_tag=spec.get("step_tag", ""), hero_metric=hero_m,
-                status_pill=spec.get("status_pill", spec.get("hero_status", "")),
+                status_pill=spec.get("status_pill") or spec.get("hero_status") or spec.get("status") or "",
                 impact_tag=spec.get("impact_tag", spec.get("bottom_tag", spec.get("takeaway_tag", ""))),
                 impact_text=spec.get("impact_text", spec.get("bottom_text", spec.get("takeaway_text", ""))),
-                badge_text=spec.get("badge_text", ""), category_tag=spec.get("category_tag", ""),
+                badge_text=spec.get("badge_text") or spec.get("sub") or "", category_tag=spec.get("category_tag", ""),
                 theme_color=theme_color, is_vertical=spec_vertical,
             )
         elif stype in ("clash", "metric_clash"):

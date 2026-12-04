@@ -382,6 +382,15 @@ def generate_thumbnail(config: ThumbnailConfig, out_path: Union[str, Path]) -> P
     w, h = config.width, config.height
     theme_colors = THEMES.get(config.theme, THEMES["gold"])
 
+    if config.layout in ("html_curiosity", "rival_fullbleed", "comic_split"):
+        try:
+            from veraxi_ymmp.graphics.thumbnail_html import render_html_thumbnail
+
+            char_path = resolve_character_face(config.character or "ずんだもん", config.emotion or "surprised", config.mouth_open)
+            return render_html_thumbnail(config, out_file, char_path=char_path)
+        except Exception as exc:
+            logger.warning("HTML/Playwright thumbnail failed (%s); falling back to Pillow.", exc)
+
     if config.layout in ("editorial_spotlight", "rival_fullbleed"):
         from veraxi_ymmp.graphics.thumbnail_editorial import (
             render_editorial_spotlight_layout,
@@ -794,6 +803,15 @@ def auto_extract_thumbnail_config(project_dir_or_script: Union[str, Path, list])
     )
 
 
+def _resolve_config_paths(cfg: ThumbnailConfig, proj_dir: Path) -> ThumbnailConfig:
+    """Resolve relative asset paths on a ThumbnailConfig against proj_dir."""
+    for attr in ("bg_path", "subject_image_path", "brand_logo_path", "brand_symbol_path"):
+        val = getattr(cfg, attr, None)
+        if isinstance(val, str) and val.strip() and not Path(val).is_absolute() and (proj_dir / val).exists():
+            setattr(cfg, attr, str(proj_dir / val))
+    return cfg
+
+
 def generate_project_thumbnail(
     project_dir: Union[str, Path],
     out_path: Optional[Union[str, Path]] = None,
@@ -803,7 +821,7 @@ def generate_project_thumbnail(
     p_dir = Path(project_dir).resolve()
     if not p_dir.exists():
         raise FileNotFoundError(f"Project directory '{project_dir}' not found.")
-    final_cfg = config or auto_extract_thumbnail_config(p_dir)
+    final_cfg = _resolve_config_paths(config or auto_extract_thumbnail_config(p_dir), p_dir)
     yt_meta = p_dir / "youtube_metadata.json"
     if yt_meta.exists():
         try:

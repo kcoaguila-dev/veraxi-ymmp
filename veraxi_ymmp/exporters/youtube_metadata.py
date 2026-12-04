@@ -70,8 +70,8 @@ def evaluate_title(title: str, thumbnail_texts: Tuple[str, ...] = ()) -> List[st
         warnings.append(f"長すぎ({n}字 > {TITLE_MAX_CHARS}字): スマホで省略されます")
     elif n < TITLE_IDEAL_RANGE[0]:
         warnings.append(f"短め({n}字): {TITLE_IDEAL_RANGE[0]}字以上が目安")
-    if not title.startswith(TITLE_TAG_PREFIXES):
-        warnings.append("先頭にジャンルタグ【ずんだもん解説】がありません")
+    if not title.startswith(TITLE_TAG_PREFIXES) and not title.endswith("】"):
+        warnings.append("ジャンルタグ【ずんだもん解説】がありません（末尾配置推奨）")
     body = title.split("】", 1)[-1] if title.startswith("【") else title
     if not any(ch.isdigit() for ch in title) and not any(q in body for q in ("？", "?", "末路", "正体", "分かれ目", "なぜ", "誰")):
         warnings.append("数字または疑問・好奇心フックがありません")
