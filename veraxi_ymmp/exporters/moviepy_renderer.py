@@ -4,6 +4,7 @@ import os
 import shutil
 from pathlib import Path
 from typing import Any, Callable, Dict, List, Optional, Tuple, Union, cast
+import wave
 
 import numpy as np
 
@@ -24,6 +25,7 @@ if not os.environ.get("IMAGEIO_FFMPEG_EXE"):
         os.environ["IMAGEIO_FFMPEG_EXE"] = ffmpeg_bin
 
 from moviepy import (
+    AudioArrayClip,
     AudioFileClip,
     ColorClip,
     CompositeAudioClip,
@@ -156,6 +158,7 @@ class _RenderContext:
     bgs: List[Any] = field(default_factory=list)
     brolls: List[Any] = field(default_factory=list)
     get_active_right_char: Optional[Callable[[float], str]] = None
+    get_active_vertical_speaker: Optional[Callable[[float], str]] = None
     is_in_broll: Optional[Callable[[float], bool]] = None
     get_active_speaker: Optional[Callable[[float], Optional[str]]] = None
 
@@ -413,20 +416,10 @@ class MoviePyRenderer:
             return active
 
         if ctx.is_vertical:
-            ctx.char_height = 800
-            ctx.y_pos = 1920 - ctx.char_height - 300
-            if ctx.has_alternating_right:
-                for c in ctx.unique_chars:
-                    ctx.x_offsets[c] = 470 if c in ctx.right_side_chars else 30
-            elif num_chars == 1:
-                ctx.x_offsets[sorted_chars[0]] = 'center'
-            elif num_chars == 2:
-                ctx.x_offsets[sorted_chars[0]] = 30   # Left (Metan)
-                ctx.x_offsets[sorted_chars[1]] = 470  # Right (Zundamon)
-            else:
-                spacing = (1080 - 400) / max(num_chars - 1, 1)
-                for i, c in enumerate(sorted_chars):
-                    ctx.x_offsets[c] = int(i * spacing)
+            ctx.char_height = 1320
+            ctx.y_pos = 1920 - ctx.char_height + 160
+            for c in ctx.unique_chars:
+                ctx.x_offsets[c] = 'center'
         else:
             ctx.char_height = 1250
             ctx.y_pos = 1080 - ctx.char_height + 250
@@ -464,7 +457,17 @@ class MoviePyRenderer:
                     return spk
             return None
 
+        def get_active_vertical_speaker(t: float) -> str:
+            active = ctx.unique_chars[0] if ctx.unique_chars else ""
+            for st, et, _, _, spk in ctx.talk_times:
+                if st <= t:
+                    active = spk
+                if st <= t <= et:
+                    return spk
+            return active
+
         ctx.get_active_right_char = get_active_right_char
+        ctx.get_active_vertical_speaker = get_active_vertical_speaker
         ctx.is_in_broll = is_in_broll
         ctx.get_active_speaker = get_active_speaker
     def _compose_character(self, ctx: _RenderContext, char: str) -> None:
@@ -472,6 +475,7 @@ class MoviePyRenderer:
         is_in_broll = cast(Callable[[float], bool], ctx.is_in_broll)
         get_active_speaker = cast(Callable[[float], Optional[str]], ctx.get_active_speaker)
         get_active_right_char = cast(Callable[[float], str], ctx.get_active_right_char)
+        get_active_vertical_speaker = cast(Callable[[float], str], getattr(ctx, "get_active_vertical_speaker", lambda _t: ""))
         char_faces_dir = Path("assets/faces") / char
         if not char_faces_dir.exists():
             char_faces_dir = Path("assets/faces")
@@ -501,14 +505,16 @@ class MoviePyRenderer:
             def get_bounce_offset(t: float) -> Tuple[Union[str, int, float], float]:
                 bx: Union[str, int, float] = base_x
                 by: float = float(ctx.y_pos)
-                if is_in_broll(t):
+                if ctx.is_vertical:
+                    if get_active_vertical_speaker(t) != c_name:
+                        return (-9999, -9999.0)
+                elif is_in_broll(t):
                     spk = get_active_speaker(t)
-                    if not ctx.is_vertical:
-                        if spk == c_name:
-                            bx = 1350
-                            by = 240.0
-                        else:
-                            return (-9999, -9999.0)
+                    if spk == c_name:
+                        bx = 1350
+                        by = 240.0
+                    else:
+                        return (-9999, -9999.0)
                 elif ctx.has_alternating_right and c_name in ctx.right_side_chars:
                     if get_active_right_char(t) != c_name:
                         return (-9999, -9999.0)
@@ -549,7 +555,11 @@ class MoviePyRenderer:
 
         def make_mouth_mask(c_name: str, e_clips: Dict[str, Dict[str, Any]]) -> Callable[[float], np.ndarray]:
             def get_mouth_mask(t: float) -> np.ndarray:
-                if is_in_broll(t) and not ctx.is_vertical:
+                if ctx.is_vertical:
+                    if get_active_vertical_speaker(t) != c_name:
+                        h, w = e_clips["neutral"]["open_mask"].shape[:2] if "neutral" in e_clips else (700, 700)
+                        return np.zeros((h, w), dtype=np.uint8)
+                elif is_in_broll(t):
                     spk = get_active_speaker(t)
                     if spk != c_name:
                         h, w = e_clips["neutral"]["open_mask"].shape[:2] if "neutral" in e_clips else (700, 700)
@@ -580,6 +590,8 @@ class MoviePyRenderer:
 
     def _apply_camera(self, ctx: _RenderContext, scene_video: Any) -> Any:
         """Virtual camera stage: pan, zoom, punch-in and shake."""
+        if ctx.is_vertical:
+            return scene_video
         # Apply Dynamic Virtual Camera Shot IR (Pan, Zoom, Punch-in, Shake)
         camera_shots = getattr(ctx.ir, "camera_shots", [])
         has_dynamic_shots = any(
@@ -649,6 +661,31 @@ class MoviePyRenderer:
             return CompositeVideoClip([scene_video, *ctx.bubbles_list], size=(ctx.target_w, ctx.target_h)).with_duration(ctx.total_duration)
         return scene_video
 
+    def _load_dynamic_audio_clip(self, audio_path: Path) -> Any:
+        """Load audio clip, using AudioArrayClip for short PCM WAVs to avoid MoviePy <1s reader crashes."""
+        if audio_path.suffix.lower() == ".wav":
+            try:
+                with wave.open(str(audio_path), "rb") as wav:
+                    ch = wav.getnchannels()
+                    sw = wav.getsampwidth()
+                    fr = wav.getframerate()
+                    nf = wav.getnframes()
+                    if fr > 0 and nf > 0 and (nf / float(fr)) < 2.0 and sw in (1, 2, 4):
+                        raw = wav.readframes(nf)
+                        if sw == 1:
+                            arr = (np.frombuffer(raw, dtype=np.uint8).astype(np.float32) - 128.0) / 128.0
+                        elif sw == 2:
+                            arr = np.frombuffer(raw, dtype=np.int16).astype(np.float32) / 32768.0
+                        else:
+                            arr = np.frombuffer(raw, dtype=np.int32).astype(np.float32) / 2147483648.0
+                        arr = arr.reshape(-1, ch)
+                        if ch == 1:
+                            arr = np.repeat(arr, 2, axis=1)
+                        return AudioArrayClip(arr, fps=fr)
+            except Exception as exc:
+                logger.debug(f"Falling back to AudioFileClip for {audio_path}: {exc}")
+        return AudioFileClip(str(audio_path))
+
     def _mix_audio(self, ctx: _RenderContext, final_video: Any) -> Any:
         """Audio mix stage: dynamic BGM/SFX, composite audio, fade-out."""
         # 6. Global Audio (BGM/SFX)
@@ -659,7 +696,7 @@ class MoviePyRenderer:
                 continue
 
             try:
-                ac = AudioFileClip(str(clip.audio_path))
+                ac = self._load_dynamic_audio_clip(Path(clip.audio_path))
                 if clip.length == -1: # Looped BGM
                     dur = ctx.total_duration - (clip.start_frame/ctx.fps)
                     duck_factor = (DEFAULT_BGM_DUCKING_VOLUME / 100.0) if ctx.talk_times else 1.0
@@ -667,8 +704,12 @@ class MoviePyRenderer:
                     ac = ac.subclipped(0, min(dur, ac.duration)).with_volume_scaled(vol)
                     ac = ac.with_effects([AudioFadeOut(2.0)])
                 else:
-                    dur = clip.length / ctx.fps
-                    ac = ac.subclipped(0, min(dur, ac.duration)).with_volume_scaled(clip.volume)
+                    dur = min(clip.length / ctx.fps, ac.duration)
+                    if dur <= 0:
+                        continue
+                    if dur < ac.duration - 1e-4:
+                        ac = ac.subclipped(0, dur)
+                    ac = ac.with_volume_scaled(clip.volume)
                 ctx.audio_clips.append(ac.with_start(clip.start_frame/ctx.fps))
             except Exception as e:
                 logger.error(f"Failed to load audio {clip.audio_path}: {e}")

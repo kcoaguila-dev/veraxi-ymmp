@@ -15,9 +15,15 @@ import json
 import re
 from pathlib import Path
 from typing import Any, Dict, List, Optional, Tuple, Union
-from PIL import Image, ImageDraw, ImageFont
+from PIL import Image, ImageDraw
 
 from veraxi_ymmp.core.logging import logger
+from veraxi_ymmp.graphics.broll_shorts import (
+    _fit_font,
+    _load_broll_font,
+    render_vertical_clash_banner,
+    render_vertical_metric_banner,
+)
 
 # Pro Dark Palette
 COLOR_CANVAS = (15, 23, 42, 255)          # Slate 900
@@ -39,36 +45,6 @@ ACCENT_VIOLET = (167, 139, 250)  # Violet 400
 # 9:16 Mobile Vertical B-Roll Card Dimensions
 VERTICAL_BROLL_WIDTH = 1080
 VERTICAL_BROLL_HEIGHT = 720
-
-def _load_broll_font(size: int, bold: bool = True) -> Any:
-    """Load BIZ UDP Gothic font at a specific pixel size with fallback."""
-    font_file = "BIZ-UDGothicB.ttc" if bold else "BIZ-UDGothicR.ttc"
-    for idx in (1, None):
-        try:
-            return ImageFont.truetype(font_file, size, index=idx) if idx is not None else ImageFont.truetype(font_file, size)
-        except Exception:
-            pass
-    return ImageFont.load_default()
-
-def _fit_font(
-    draw: ImageDraw.ImageDraw,
-    text: str,
-    default_font: Any,
-    max_width: float,
-    base_size: int,
-    min_size: int = 22,
-    bold: bool = True,
-) -> Any:
-    """Automatically steps down font size if text width exceeds max_width."""
-    if not text or max_width <= 0 or draw.textlength(text, font=default_font) <= max_width:
-        return default_font
-    sz = base_size - 2
-    while sz >= min_size:
-        cand = _load_broll_font(sz, bold=bold)
-        if draw.textlength(text, font=cand) <= max_width:
-            return cand
-        sz -= 2
-    return _load_broll_font(min_size, bold=bold)
 
 def get_fonts() -> dict:
     """Returns BIZ UDP Gothic Bold fonts with proper proportional kerning."""
@@ -249,6 +225,18 @@ def render_clash_slide(
     l_name, l_metric, l_sub, l_col = _parse_entity(left_entity, ACCENT_AMBER)
     r_name, r_metric, r_sub, r_col = _parse_entity(right_entity, ACCENT_BLUE)
 
+    if is_vertical:
+        render_vertical_clash_banner(
+            out_path=out_path,
+            title=title,
+            step_tag=step_tag,
+            hero_metric=hero_metric,
+            left_parsed=(l_name, l_metric, l_sub, l_col),
+            right_parsed=(r_name, r_metric, r_sub, r_col),
+            theme_color=theme_color,
+        )
+        return
+
     check_cognitive_load(
         title,
         [title, step_tag, hero_metric, l_name, l_metric, l_sub, r_name, r_metric, r_sub, impact_tag, impact_text],
@@ -273,31 +261,32 @@ def render_clash_slide(
     left_x1, left_x2 = x1, x1 + box_w
     right_x1, right_x2 = left_x2 + split_gap, x2
 
-    for bx1, bx2, bname, bmetric, bsub, bcol in [
+    clash_boxes: list[tuple[int, int, str, Optional[str], Optional[str], tuple[int, ...]]] = [
         (left_x1, left_x2, l_name, l_metric, l_sub, l_col),
         (right_x1, right_x2, r_name, r_metric, r_sub, r_col),
-    ]:
-        draw.rounded_rectangle([bx1, mid_y1, bx2, mid_y2], radius=16, fill=(20, 29, 47, 255), outline=bcol, width=2)
-        draw.rounded_rectangle([bx1, mid_y1, bx2, mid_y1 + 8], radius=4, fill=bcol)
-        inner_w = float(bx2 - bx1 - 48)
+    ]
+    for cx1, cx2, cname, cmetric, csub, ccol in clash_boxes:
+        draw.rounded_rectangle([cx1, mid_y1, cx2, mid_y2], radius=16, fill=(20, 29, 47, 255), outline=ccol, width=2)
+        draw.rounded_rectangle([cx1, mid_y1, cx2, mid_y1 + 8], radius=4, fill=ccol)
+        inner_w = float(cx2 - cx1 - 48)
 
-        fn_name = _fit_font(draw, bname, fonts["card_title"], max_width=inner_w, base_size=30, min_size=24)
-        draw.text((bx1 + 24, mid_y1 + 42), bname, font=fn_name, fill=bcol, anchor="lm")
+        fn_name = _fit_font(draw, cname, fonts["card_title"], max_width=inner_w, base_size=30, min_size=24)
+        draw.text((cx1 + 24, mid_y1 + 42), cname, font=fn_name, fill=ccol, anchor="lm")
 
-        metric_txt = bmetric or bname
+        metric_txt = cmetric or cname
         fn_metric = _fit_font(draw, metric_txt, fonts["hero"], max_width=inner_w, base_size=56, min_size=34)
-        draw.text((bx1 + 24, mid_y1 + 120), metric_txt, font=fn_metric, fill=COLOR_TEXT_PRIMARY, anchor="lm")
+        draw.text((cx1 + 24, mid_y1 + 120), metric_txt, font=fn_metric, fill=COLOR_TEXT_PRIMARY, anchor="lm")
 
-        if bsub:
-            fn_sub = _fit_font(draw, bsub, fonts["small"], max_width=inner_w, base_size=26 if not is_vertical else 22, min_size=22 if not is_vertical else 19)
-            if draw.textlength(bsub, font=fn_sub) > inner_w and len(bsub) > 16:
-                mid = len(bsub) // 2
-                split_idx = next((mid + o for o in range(min(5, mid)) if bsub[mid + o] in " ・、/へをの"), mid)
+        if csub:
+            fn_sub = _fit_font(draw, csub, fonts["small"], max_width=inner_w, base_size=26 if not is_vertical else 22, min_size=22 if not is_vertical else 19)
+            if draw.textlength(csub, font=fn_sub) > inner_w and len(csub) > 16:
+                mid = len(csub) // 2
+                split_idx = next((mid + o for o in range(min(5, mid)) if csub[mid + o] in " ・、/へをの"), mid)
                 f_w = _load_broll_font(22 if not is_vertical else 18, bold=True)
-                draw.text((bx1 + 26, mid_y1 + 188), bsub[:split_idx].strip(), font=f_w, fill=(226, 232, 240, 255), anchor="lm")
-                draw.text((bx1 + 26, mid_y1 + 218), bsub[split_idx:].strip(), font=f_w, fill=(226, 232, 240, 255), anchor="lm")
+                draw.text((cx1 + 26, mid_y1 + 188), csub[:split_idx].strip(), font=f_w, fill=(226, 232, 240, 255), anchor="lm")
+                draw.text((cx1 + 26, mid_y1 + 218), csub[split_idx:].strip(), font=f_w, fill=(226, 232, 240, 255), anchor="lm")
             else:
-                draw.text((bx1 + 26, mid_y1 + 200), bsub, font=fn_sub, fill=(226, 232, 240, 255), anchor="lm")
+                draw.text((cx1 + 26, mid_y1 + 200), csub, font=fn_sub, fill=(226, 232, 240, 255), anchor="lm")
 
     # Center VS Badge (only when explicitly requested or title/headline indicates an actual rivalry)
     if _is_actual_vs_comparison(title, hero_metric, show_vs):
@@ -349,6 +338,18 @@ def render_metric_slide(
             impact_text=impact_text,
             theme_color=theme_color,
             is_vertical=is_vertical,
+        )
+        return
+
+    if is_vertical:
+        render_vertical_metric_banner(
+            out_path=out_path,
+            title=title,
+            step_tag=step_tag,
+            hero_metric=hero_metric,
+            status_pill=status_pill,
+            impact_text=impact_text,
+            theme_color=theme_color,
         )
         return
 

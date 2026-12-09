@@ -374,12 +374,22 @@ class TimelineIRBuilder:
             sfx_val = entry_dict.get("sfx")
             if sfx_val is not None and sfx_val != "none" and sfx_val != "":
                 sfx_path = Path(str(sfx_val))
+                if not sfx_path.exists() and (audio_dir.parent / sfx_path).exists():
+                    sfx_path = audio_dir.parent / sfx_path
                 if sfx_path.exists():
+                    sfx_frames = 30
+                    try:
+                        with wave.open(str(sfx_path), "rb") as wav:
+                            fr = wav.getframerate()
+                            if fr > 0:
+                                sfx_frames = max(1, int(round((wav.getnframes() / float(fr)) * fps)))
+                    except Exception as exc:
+                        logger.debug(f"Could not read SFX WAV duration from {sfx_path}: {exc}")
                     dynamic_audio_clips.append(
                         DynamicAudioClip(
                             audio_path=sfx_path,
                             start_frame=current_frame,
-                            length=30,  # default sfx length 30 frames
+                            length=sfx_frames,
                         )
                     )
                 else:
