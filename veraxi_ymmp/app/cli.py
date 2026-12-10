@@ -77,6 +77,7 @@ def _cmd_run(argv: List[str]) -> None:
     parser.add_argument("--normalize", "--normalize-loudness", action="store_true", dest="normalize", help="Normalize audio loudness to YouTube -14.0 LUFS standard before uploading")
     parser.add_argument("--allow-synthetic", action="store_true", help="Allow synthetic unverified primary evidence assets (mock/CI testing only)")
     parser.add_argument("--allow-unverified", action="store_true", help="Bypass fact-check gate blocking on missing or unverified claims")
+    parser.add_argument("--confirm-notebooklm", action="store_true", help="Record NotebookLM HITL verification for current script.json")
 
     args = parser.parse_args(argv)
 
@@ -109,6 +110,9 @@ def _cmd_run(argv: List[str]) -> None:
             sys.exit(1)
         logger.info(f"Scheduled publish configured: {args.publish_at}")
 
+    from veraxi_ymmp.app.project_gate import check_notebooklm_hitl_gate
+    if hitl_err := check_notebooklm_hitl_gate(Path(args.project_dir), confirm_notebooklm=args.confirm_notebooklm, allow_unverified=args.allow_unverified):
+        sys.exit(f"Error: {hitl_err}")
     pipeline = ProjectPipeline(use_tts=not args.no_tts)
     result = pipeline.run(
         project_path=args.project_dir,

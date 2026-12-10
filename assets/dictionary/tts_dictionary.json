@@ -187,5 +187,19 @@
     "accent_type": 0,
     "priority": 9,
     "word_type": "COMMON_NOUN"
+  },
+  {
+    "surface": "上方修正",
+    "pronunciation": "ジョウホウシュウセイ",
+    "accent_type": 5,
+    "priority": 9,
+    "word_type": "COMMON_NOUN"
+  },
+  {
+    "surface": "上方",
+    "pronunciation": "ジョウホウ",
+    "accent_type": 0,
+    "priority": 9,
+    "word_type": "COMMON_NOUN"
   }
 ]

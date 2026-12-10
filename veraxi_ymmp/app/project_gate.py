@@ -487,3 +487,39 @@ def build_project_gate_validator(
         return errors
 
     return _validate
+
+
+def check_notebooklm_hitl_gate(
+    project_dir: Path,
+    *,
+    confirm_notebooklm: bool = False,
+    allow_unverified: bool = False,
+) -> Optional[str]:
+    """Fail-closed HITL gate requiring NotebookLM verification for current script.json."""
+    if allow_unverified:
+        return None
+    script_path = project_dir / "script.json"
+    if not script_path.is_file():
+        return None
+    import hashlib
+
+    script_sha = hashlib.sha256(script_path.read_bytes()).hexdigest()
+    receipt_path = project_dir / "notebooklm_verified.json"
+    if confirm_notebooklm:
+        receipt_path.write_text(
+            json.dumps({"script_sha256": script_sha, "verified": True}, indent=2),
+            encoding="utf-8",
+        )
+        return None
+    if receipt_path.is_file():
+        try:
+            data = json.loads(receipt_path.read_text(encoding="utf-8"))
+            if isinstance(data, dict) and data.get("verified") is True and data.get("script_sha256") == script_sha:
+                return None
+        except Exception:
+            pass
+    return (
+        f"[NOTEBOOKLM_HITL_GATE] Missing or stale NotebookLM verification for '{project_dir.name}'. "
+        "Upload primary sources to Gemini Notebook, run 'notebooklm_verify_prompt.md', "
+        "and confirm with the user before passing --confirm-notebooklm."
+    )

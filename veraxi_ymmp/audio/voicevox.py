@@ -276,6 +276,12 @@ class VoicevoxClient:
         """
         from veraxi_ymmp.audio.phonetics import tune_audio_query_pitch
 
+        if not self._dictionary_synced and self.is_available():
+            try:
+                self.sync_user_dictionary()
+            except Exception as e:
+                logger.debug("User dictionary auto-sync skipped: %s", e)
+
         try:
             params: Dict[str, Union[str, int]] = {"text": text, "speaker": speaker_id}
             query_res = requests.post(f"{self.base_url}/audio_query", params=params, timeout=30)
