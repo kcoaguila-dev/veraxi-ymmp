@@ -151,14 +151,7 @@ class FFmpegRenderer:
         return bool(v_info.get("Height", 1080) > v_info.get("Width", 1920))
 
     def _can_render_natively(self) -> bool:
-        if getattr(self.ir, "dynamic_video_clips", None):
-            return False
-        camera_shots = getattr(self.ir, "camera_shots", [])
-        has_dynamic = any(
-            (shot.zoom > 1.01 or shot.pan_x != 0.0 or shot.pan_y != 0.0 or getattr(shot, "shake_frames", 0) > 0)
-            for shot in camera_shots
-        )
-        return not (has_dynamic and not self._is_vertical_ir(self.ir))
+        return not bool(getattr(self.ir, "dynamic_video_clips", None))
 
     def _build_base_canvas_img(self, is_vertical: bool, target_w: int, target_h: int) -> Image.Image:
         if is_vertical:
@@ -197,7 +190,13 @@ class FFmpegRenderer:
                 return im.convert("RGBA").resize((target_w, target_h), Image.Resampling.LANCZOS)
         return Image.new("RGBA", (target_w, target_h), (15, 23, 42, 255))
 
-    def _render_bubble_img(self, text: str, border_color: Tuple[int, int, int, int], is_vertical: bool) -> Tuple[Image.Image, int, int, int]:
+    def _render_bubble_img(
+        self,
+        text: str,
+        border_color: Tuple[int, int, int, int],
+        is_vertical: bool,
+        subtitle_style: str = "outlined",
+    ) -> Tuple[Image.Image, int, int, int]:
         if is_vertical:
             from veraxi_ymmp.graphics.broll_shorts import _load_broll_font
 
@@ -227,28 +226,51 @@ class FFmpegRenderer:
                     cur_x += draw.textlength(part, font=font)
             return img, canvas_w, canvas_h, 1110
 
-        geom = calculate_speech_plate_geometry(text=text, font_size=52, canvas_w=1920, canvas_h=360, wrap_width=20, spacing=12, auto_scale_down=True)
-        eff_h = max(360, int(geom.box_h) + 80)
-        if eff_h != 360:
-            geom = calculate_speech_plate_geometry(text=text, font_size=52, canvas_w=1920, canvas_h=eff_h, wrap_width=20, spacing=12, auto_scale_down=True)
+        if subtitle_style == "outlined":
+            from veraxi_ymmp.graphics.broll_shorts import _load_broll_font
+
+            canvas_w, canvas_h, fsize = 1160, 180, 44
+            font = _load_broll_font(fsize, bold=True)
+            wrapped = textwrap.wrap(text.strip(), width=23)
+            while len(wrapped) > 2 and fsize > 32:
+                fsize -= 4
+                font = _load_broll_font(fsize, bold=True)
+                wrapped = textwrap.wrap(text.strip(), width=28)
+            img = Image.new("RGBA", (canvas_w, canvas_h), (0, 0, 0, 0))
+            draw = ImageDraw.Draw(img)
+            line_h = int(fsize * 1.32)
+            total_h = line_h * len(wrapped)
+            start_y = max(8, (canvas_h - total_h) // 2)
+            stroke_col = (border_color[0], border_color[1], border_color[2], 255)
+            for li, line in enumerate(wrapped):
+                cy = start_y + li * line_h + line_h // 2
+                draw.text((canvas_w // 2 + 2, cy + 4), line, font=font, fill=(0, 0, 0, 170), anchor="mm", stroke_width=8, stroke_fill=(0, 0, 0, 170))
+                draw.text((canvas_w // 2, cy), line, font=font, fill=(255, 255, 255, 255), anchor="mm", stroke_width=7, stroke_fill=stroke_col)
+            return img, canvas_w, canvas_h, 885
+
+        geom = calculate_speech_plate_geometry(text=text, font_size=38, canvas_w=640, canvas_h=220, wrap_width=14, spacing=10, auto_scale_down=True)
+        eff_h = max(220, int(geom.box_h) + 60)
+        if eff_h != 220:
+            geom = calculate_speech_plate_geometry(text=text, font_size=38, canvas_w=640, canvas_h=eff_h, wrap_width=14, spacing=10, auto_scale_down=True)
         img = draw_rounded_speech_bubble(
-            canvas_size=(1920, eff_h),
+            canvas_size=(640, eff_h),
             geometry=geom,
             border_color=border_color,
             fill_color=(255, 255, 255, 248),
-            border_width=7,
-            corner_radius=22,
+            border_width=6,
+            corner_radius=20,
             shadow_offset=(3, 4),
             shadow_color=(0, 0, 0, 85),
             shadow_blur=8,
             draw_text=True,
             text_color=(24, 24, 27, 255),
-            text_spacing=12,
+            text_spacing=10,
         )
-        return img, 1920, eff_h, int(round(1030.0 - geom.box_y - geom.box_h))
+        return img, 640, eff_h, int(round(780.0 - geom.box_y - geom.box_h))
 
     def _collect_voice_stage(self, st: _FFState) -> None:
         current_time = 0.0
+        prev_skit: Optional[Tuple[Image.Image, int, float]] = None
         for vc in st.ir.voice_clips:
             if not vc.audio_path:
                 continue
@@ -270,10 +292,37 @@ class FFmpegRenderer:
                 if is_open:
                     st.char_open_intervals[vc.character].append((start_t + b_s, start_t + b_e))
 
-            b_img, bw, _, layout_y = self._render_bubble_img(vc.text, get_char_color(vc.character), is_vertical=st.is_vertical)
-            bx = (st.target_w - bw) // 2
-            by = (1380 if start_t < 0.05 else 1110) if st.is_vertical else layout_y
-            st.bubble_events.append((b_img, bx, by, start_t, end_t))
+            s_style = getattr(vc, "subtitle_style", "outlined")
+            b_img, bw, _, layout_y = self._render_bubble_img(
+                vc.text, get_char_color(vc.character), is_vertical=st.is_vertical, subtitle_style=s_style
+            )
+            if st.is_vertical:
+                bx = (st.target_w - bw) // 2
+                by = 1380 if start_t < 0.05 else 1110
+                st.bubble_events.append((b_img, bx, by, start_t, end_t))
+            elif s_style == "outlined":
+                bx = (st.target_w - bw) // 2
+                st.bubble_events.append((b_img, bx, layout_y, start_t, end_t))
+                prev_skit = None
+            else:
+                char_idx = st.unique_chars.index(vc.character)
+                bx = 240 if char_idx == 0 else (1040 if char_idx == 1 else 640)
+                if prev_skit is not None and (start_t - prev_skit[2]) < 0.6:
+                    st.bubble_events.append((prev_skit[0], prev_skit[1], max(120, layout_y - 190), start_t, end_t))
+                st.bubble_events.append((b_img, bx, layout_y, start_t, end_t))
+                prev_skit = (b_img, bx, end_t)
+
+            if not st.is_vertical and getattr(vc, "chapter", None):
+                from veraxi_ymmp.graphics.broll_shorts import _load_broll_font
+
+                ch_txt = str(vc.chapter)
+                cfont = _load_broll_font(26, bold=True)
+                cw = int(ImageDraw.Draw(Image.new("RGBA", (1, 1))).textlength(ch_txt, font=cfont)) + 40
+                pill = Image.new("RGBA", (cw, 52), (0, 0, 0, 0))
+                pdraw = ImageDraw.Draw(pill)
+                pdraw.rounded_rectangle([0, 0, cw - 1, 51], radius=14, fill=(15, 23, 42, 220), outline=(251, 191, 36, 230), width=2)
+                pdraw.text((cw // 2, 26), ch_txt, font=cfont, fill=(251, 191, 36, 255), anchor="mm")
+                st.bubble_events.append((pill, 40, 28, start_t, end_t))
 
             current_time = end_t
             st.frame_to_time[vc.start_frame + vc.length] = current_time
@@ -312,9 +361,20 @@ class FFmpegRenderer:
                             rgba = rgba.resize((1080, max(1, int(round(ih * (1080.0 / float(iw)))))), Image.Resampling.LANCZOS)
                         bx, by = 0, 340
                 else:
-                    if (iw, ih) != (1920, 1080):
-                        rgba = rgba.resize((1920, 1080), Image.Resampling.LANCZOS)
-                    bx, by = 0, 0
+                    lname = src_img.name.lower()
+                    is_fullbleed = is_bg or "disclaimer" in lname or "fullbleed" in lname
+                    if is_fullbleed:
+                        if (iw, ih) != (1920, 1080):
+                            rgba = rgba.resize((1920, 1080), Image.Resampling.LANCZOS)
+                        bx, by = 0, 0
+                        if not is_bg:
+                            st.hook_hide_ranges.append((s_t, e_t))
+                    else:
+                        scale = min(1320.0 / float(max(1, iw)), 700.0 / float(max(1, ih)))
+                        nw, nh = max(1, int(round(iw * scale))), max(1, int(round(ih * scale)))
+                        if (nw, nh) != (iw, ih):
+                            rgba = rgba.resize((nw, nh), Image.Resampling.LANCZOS)
+                        bx, by = (st.target_w - nw) // 2, 36
                 st.broll_events.append((rgba, bx, by, s_t, e_t, is_bg))
 
     def _build_scene_concat(self, st: _FFState) -> None:
@@ -363,12 +423,24 @@ class FFmpegRenderer:
         st.scene_concat = concat_p
 
     def _build_char_concats(self, st: _FFState) -> None:
-        char_h = 380 if st.is_vertical else 1250
-        y_pos = 1520 if st.is_vertical else (1080 - char_h + 250)
+        is_deep_analysis = not st.is_vertical and any(
+            getattr(vc, "subtitle_style", "outlined") == "outlined" for vc in st.ir.voice_clips
+        )
+        char_h = 380 if st.is_vertical else (760 if is_deep_analysis else 1250)
+        y_pos = 1520 if st.is_vertical else (700 if is_deep_analysis else (1080 - char_h + 250))
         sorted_chars = sorted(st.unique_chars)
         x_offsets: Dict[str, int] = {}
         if st.is_vertical:
             x_offsets = {c: 24 for c in st.unique_chars}
+        elif is_deep_analysis:
+            if len(sorted_chars) == 1:
+                x_offsets[sorted_chars[0]] = 40
+            elif len(sorted_chars) == 2:
+                x_offsets[sorted_chars[0]], x_offsets[sorted_chars[1]] = 40, 1520
+            else:
+                x_offsets[sorted_chars[0]] = 40
+                for idx_r, ch_r in enumerate(sorted_chars[1:]):
+                    x_offsets[ch_r] = 1320 + idx_r * 240
         elif len(sorted_chars) == 1:
             x_offsets[sorted_chars[0]] = 610
         elif len(sorted_chars) == 2:
@@ -392,20 +464,30 @@ class FFmpegRenderer:
                 if po.exists() and pc.exists():
                     for is_op, src_p in ((True, po), (False, pc)):
                         out_sp = st.tmp_dir / f"char_{c_idx}_{emo}_{'open' if is_op else 'closed'}.png"
+                        out_nod = st.tmp_dir / f"char_{c_idx}_{emo}_{'open' if is_op else 'closed'}_nod.png"
                         with Image.open(src_p) as sim:
                             nw = char_w if char_w is not None else max(1, int(round(sim.size[0] * (char_h / float(sim.size[1])))))
                             char_w = nw
-                            sim.convert("RGBA").resize((nw, char_h), Image.Resampling.LANCZOS).save(out_sp, "PNG")
+                            resized_sp = sim.convert("RGBA").resize((nw, char_h), Image.Resampling.LANCZOS)
+                            pad_base = Image.new("RGBA", (nw, char_h + 16), (0, 0, 0, 0))
+                            pad_base.alpha_composite(resized_sp, dest=(0, 16))
+                            pad_base.save(out_sp, "PNG")
+                            pad_nod = Image.new("RGBA", (nw, char_h + 16), (0, 0, 0, 0))
+                            pad_nod.alpha_composite(resized_sp, dest=(0, 2))
+                            pad_nod.save(out_nod, "PNG")
                         sprite_map[(emo, is_op)] = out_sp
+                        sprite_map[(f"{emo}_nod", is_op)] = out_nod
             if not sprite_map or char_w is None:
                 continue
 
             blank_p = st.tmp_dir / f"char_{c_idx}_blank.png"
-            Image.new("RGBA", (char_w, char_h), (0, 0, 0, 0)).save(blank_p, "PNG")
+            Image.new("RGBA", (char_w, char_h + 16), (0, 0, 0, 0)).save(blank_p, "PNG")
 
             pts = {0.0, st.total_duration}
-            for s, e, _, _, _ in st.talk_times:
+            for s, e, em, mo, _ in st.talk_times:
                 pts.update((max(0.0, min(st.total_duration, s)), max(0.0, min(st.total_duration, e))))
+                if (mo in ("nod", "jump") or em in ("surprised", "angry")) and e - s > 0.25:
+                    pts.add(max(0.0, min(st.total_duration, s + 0.22)))
             for s, e in st.char_open_intervals.get(char, []):
                 pts.update((max(0.0, min(st.total_duration, s)), max(0.0, min(st.total_duration, e))))
             for s, e in st.hook_hide_ranges + st.broll_ranges:
@@ -442,18 +524,22 @@ class FFmpegRenderer:
                     break
             if any(hs <= t_mid < he for hs, he in st.hook_hide_ranges) or active != char:
                 return blank_p
-        elif any(bs <= t_mid <= be for bs, be in st.broll_ranges):
-            if not any(s <= t_mid <= e and spk == char for s, e, _, _, spk in st.talk_times):
-                return blank_p
+        elif any(hs <= t_mid < he for hs, he in st.hook_hide_ranges):
+            return blank_p
 
         emo = "neutral"
-        for s, e, em, _, spk in st.talk_times:
+        is_nod = False
+        for s, e, em, mo, spk in st.talk_times:
             if s <= t_mid <= e and spk == char:
                 emo = str(em)
+                if (mo in ("nod", "jump") or emo in ("surprised", "angry")) and (t_mid - s) < 0.22:
+                    is_nod = True
                 break
         if (emo, False) not in sprite_map:
             emo = "neutral"
         is_op = any(os_t <= t_mid < oe_t for os_t, oe_t in st.char_open_intervals.get(char, []))
+        if is_nod and (f"{emo}_nod", is_op) in sprite_map:
+            return sprite_map[(f"{emo}_nod", is_op)]
         return sprite_map.get((emo, is_op), blank_p)
 
     def _collect_audio_stage(self, st: _FFState) -> None:
@@ -467,8 +553,17 @@ class FFmpegRenderer:
                 continue
             aud_p = Path(ac.audio_path)
             s_t = ac.start_frame / float(st.fps)
-            if ac.length == -1:
-                dur = max(0.0, st.total_duration - s_t)
+            is_bgm = (
+                ac.length == -1
+                or aud_p.parent.name.lower() == "bgm"
+                or aud_p.suffix.lower() in (".mp3", ".m4a", ".ogg")
+            )
+            if is_bgm:
+                dur = (
+                    max(0.0, st.total_duration - s_t)
+                    if ac.length == -1
+                    else max(0.1, ac.length / float(st.fps))
+                )
                 duck = (DEFAULT_BGM_DUCKING_VOLUME / 100.0) if st.talk_times else 1.0
                 vol = ac.volume * duck if ac.volume > 0.5 else ac.volume
                 st.audio_events.append((aud_p, s_t, dur, vol, True))
@@ -490,7 +585,10 @@ class FFmpegRenderer:
 
         audio_inputs: List[Tuple[int, float, float, float, bool]] = []
         for ap, s_t, dur, vol, is_bgm in st.audio_events:
-            cmd.extend(["-i", str(ap)])
+            if is_bgm:
+                cmd.extend(["-stream_loop", "-1", "-i", str(ap)])
+            else:
+                cmd.extend(["-i", str(ap)])
             audio_inputs.append((next_idx, s_t, dur, vol, is_bgm))
             next_idx += 1
 
@@ -506,8 +604,11 @@ class FFmpegRenderer:
         a_labels: List[str] = []
         for i, (idx, s_t, dur, vol, is_bgm) in enumerate(audio_inputs):
             parts = [f"atrim=0:{dur:.3f}", "asetpts=PTS-STARTPTS", f"volume={vol:.4f}"]
-            if is_bgm and dur > 2.2:
-                parts.append(f"afade=t=out:st={dur - 2.0:.3f}:d=2.0")
+            if is_bgm and dur > 3.5:
+                parts.append("afade=t=in:st=0:d=1.5")
+                parts.append(f"afade=t=out:st={dur - 1.5:.3f}:d=1.5")
+            elif is_bgm and dur > 2.2:
+                parts.append(f"afade=t=out:st={dur - 1.5:.3f}:d=1.5")
             if s_t > 0.001:
                 ms = int(round(s_t * 1000.0))
                 parts.append(f"adelay={ms}|{ms}")
@@ -524,7 +625,8 @@ class FFmpegRenderer:
         cmd.extend(["-c:v", codec, *codec_args, "-r", str(st.out_fps), "-t", f"{st.total_duration:.3f}", str(out_p)])
 
         t0 = _time.time()
-        proc = subprocess.run(cmd, capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=120)
+        render_timeout = max(180, int(st.total_duration * 2.0))
+        proc = subprocess.run(cmd, capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=render_timeout)
         logger.info(f"FFmpegRenderer finished in {_time.time() - t0:.2f}s (rc={proc.returncode})")
         if proc.returncode != 0:
             raise RuntimeError(f"FFmpegRenderer exited with {proc.returncode}: {proc.stderr[-600:]}")

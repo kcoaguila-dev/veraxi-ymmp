@@ -299,6 +299,7 @@ class TimelineIRBuilder:
         dynamic_audio_clips: List[DynamicAudioClip] = []
         clips_index: Optional[Dict[str, Dict[str, Any]]] = None
         active_bg: Optional[DynamicImageClip] = None
+        active_bgm: Optional[DynamicAudioClip] = None
         prev_entry: Optional[Dict[str, Any]] = None
 
         sfx_suite: Dict[str, Path] = {}
@@ -349,23 +350,33 @@ class TimelineIRBuilder:
             length = self.calculate_placeholder_length(text)
 
             bgm_name = entry_dict.get("bgm")
-            if bgm_name and bgm_name != "none" and bgm_name != "":
-                bgm_path = Path(str(bgm_name))
+            if bgm_name in ("none", "stop") and active_bgm is not None:
+                active_bgm.length = max(1, current_frame - active_bgm.start_frame)
+                active_bgm = None
+            elif bgm_name and bgm_name not in ("none", "stop", ""):
+                bgm_str = str(bgm_name)
+                bgm_path = Path(bgm_str)
+                if not bgm_path.exists():
+                    for cand_dir in (Path("assets/bgm"), audio_dir.parent, Path.cwd() / "assets/bgm"):
+                        if (cand_dir / bgm_str).exists():
+                            bgm_path = cand_dir / bgm_str
+                            break
                 if bgm_path.exists():
+                    if active_bgm is not None:
+                        active_bgm.length = max(1, current_frame - active_bgm.start_frame)
                     bgm_vol = entry_dict.get("bgm_volume")
                     vol = (
                         float(bgm_vol) / 100.0
                         if bgm_vol is not None
                         else getattr(self.config, "bgm_volume", DEFAULT_BGM_DUCKING_VOLUME) / 100.0
                     )
-                    dynamic_audio_clips.append(
-                        DynamicAudioClip(
-                            audio_path=bgm_path,
-                            start_frame=current_frame,
-                            length=-1,  # Special marker for "entire video"
-                            volume=vol,
-                        )
+                    active_bgm = DynamicAudioClip(
+                        audio_path=bgm_path,
+                        start_frame=current_frame,
+                        length=-1,  # Closed when next bgm cue or end-of-video is reached
+                        volume=vol,
                     )
+                    dynamic_audio_clips.append(active_bgm)
                 else:
                     msg = f"BGM not found: {bgm_name}"
                     logger.warning(msg)
@@ -503,6 +514,11 @@ class TimelineIRBuilder:
                     subtitle_position=str(entry_dict.get("subtitle_position", "bottom_center")),
                     subtitle_style=str(entry_dict.get("subtitle_style", "outlined")),
                     audio_query=audio_query,
+                    chapter=(
+                        str(entry_dict["chapter"]).strip()
+                        if entry_dict.get("chapter")
+                        else (str(entry_dict["scene_tag"]).strip() if entry_dict.get("scene_tag") else None)
+                    ),
                 )
             )
 
@@ -645,6 +661,8 @@ class TimelineIRBuilder:
         total_frames = current_frame
         if active_bg and active_bg.length <= 0:
             active_bg.length = total_frames - active_bg.start_frame
+        if active_bgm and active_bgm.length <= 0:
+            active_bgm.length = max(1, total_frames - active_bgm.start_frame)
 
         # First-appearance order (deterministic across runs — a set would
         # make character_clips, and therefore the IR dump, nondeterministic).

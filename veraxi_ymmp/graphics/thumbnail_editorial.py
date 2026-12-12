@@ -328,15 +328,34 @@ def _draw_brand_and_badges(
     cur_y = 75 if compact else 95
     brand_str = getattr(config, "brand_logo_path", None)
     if brand_str and Path(brand_str).exists():
+        invert = bool(getattr(config, "invert_brand_logo", True))
         logo_img = prepare_brand_logo(
             Path(brand_str),
-            max_w=min(560 if compact else 760, panel_max_w),
+            max_w=min(520 if compact else 720, panel_max_w - 40),
             max_h=88 if compact else 140,
-            invert_to_white=bool(getattr(config, "invert_brand_logo", True)),
+            invert_to_white=invert,
         )
         if logo_img:
-            canvas.paste(logo_img, (panel_x, cur_y), logo_img)
-            cur_y += logo_img.height + 28
+            if not invert:
+                pad_x, pad_y = 22, 14
+                cw, ch = logo_img.width + pad_x * 2, logo_img.height + pad_y * 2
+                draw.rounded_rectangle(
+                    [panel_x + 4, cur_y + 6, panel_x + cw + 4, cur_y + ch + 6],
+                    radius=18,
+                    fill=(0, 0, 0, 170),
+                )
+                draw.rounded_rectangle(
+                    [panel_x, cur_y, panel_x + cw, cur_y + ch],
+                    radius=18,
+                    fill=(255, 255, 255, 248),
+                    outline=(15, 23, 42, 220),
+                    width=3,
+                )
+                canvas.paste(logo_img, (panel_x + pad_x, cur_y + pad_y), logo_img)
+                cur_y += ch + 24
+            else:
+                canvas.paste(logo_img, (panel_x, cur_y), logo_img)
+                cur_y += logo_img.height + 28
 
     eyebrow = getattr(config, "eyebrow_text", "") or getattr(config, "badge", "")
     if eyebrow:

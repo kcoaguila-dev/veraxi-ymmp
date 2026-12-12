@@ -39,6 +39,12 @@ TACHIE_CREDITS_MAP: Dict[str, str] = {
 
 BGM_CREDITS_MAP: Dict[str, str] = {
     "2_23_AM.mp3": "しゃろう 様「2:23 AM」（DOVA-SYNDROME）",
+    "amacha_ayashii_suitekinoodori.mp3": "甘茶の音楽工房 様「水滴の踊り」",
+    "amacha_serious_amenohinoneon.mp3": "甘茶の音楽工房 様「雨の日のネオン」",
+    "amacha_comical_retroparty.mp3": "甘茶の音楽工房 様「レトロパーティー」",
+    "amacha_gogonoosanpo.mp3": "甘茶の音楽工房 様「午後のお散歩」",
+    "amacha_nichinichikorekoujitsu.mp3": "甘茶の音楽工房 様「日々是好日」",
+    "amacha_kyuutai.mp3": "甘茶の音楽工房 様「球体」",
 }
 
 FINANCE_KEYWORDS = (

@@ -382,7 +382,7 @@ def generate_thumbnail(config: ThumbnailConfig, out_path: Union[str, Path]) -> P
     w, h = config.width, config.height
     theme_colors = THEMES.get(config.theme, THEMES["gold"])
 
-    if config.layout in ("html_curiosity", "rival_fullbleed", "comic_split"):
+    if config.layout in ("html_curiosity", "rival_fullbleed"):
         try:
             from veraxi_ymmp.graphics.thumbnail_html import render_html_thumbnail
 
@@ -391,18 +391,17 @@ def generate_thumbnail(config: ThumbnailConfig, out_path: Union[str, Path]) -> P
         except Exception as exc:
             logger.warning("HTML/Playwright thumbnail failed (%s); falling back to Pillow.", exc)
 
-    if config.layout in ("editorial_spotlight", "rival_fullbleed"):
-        from veraxi_ymmp.graphics.thumbnail_editorial import (
-            render_editorial_spotlight_layout,
-            render_rival_fullbleed_layout,
-        )
+    if config.layout in ("editorial_spotlight", "rival_fullbleed", "corporate_autopsy", "comic_split"):
+        from veraxi_ymmp.graphics.thumbnail_editorial import render_editorial_spotlight_layout, render_rival_fullbleed_layout
+        from veraxi_ymmp.graphics.thumbnail_rival import render_comic_split_layout, render_corporate_autopsy_layout
+
         font_path, font_index = find_best_font_path()
-        renderer = (
-            render_rival_fullbleed_layout
-            if config.layout == "rival_fullbleed"
-            else render_editorial_spotlight_layout
-        )
-        canvas = renderer(config, font_path, font_index)
+        renderers = {
+            "rival_fullbleed": render_rival_fullbleed_layout,
+            "corporate_autopsy": render_corporate_autopsy_layout,
+            "comic_split": render_comic_split_layout,
+        }
+        canvas = renderers.get(config.layout, render_editorial_spotlight_layout)(config, font_path, font_index)
         canvas.save(out_file, "PNG")
         return out_file
 
@@ -860,8 +859,9 @@ def auto_extract_variant_configs(project_dir_or_script: Union[str, Path, list, T
     base = project_dir_or_script if isinstance(project_dir_or_script, ThumbnailConfig) else auto_extract_thumbnail_config(project_dir_or_script)
     bd = base.to_dict()
     w_t2, w_hw = ("崩壊の罠！？", "崩壊の罠") if "崩壊" not in base.title_line2 else (base.title_line2, base.highlight_word)
+    b_layout = "corporate_autopsy" if base.layout == "classic_split" else base.layout
     cfg_a = ThumbnailConfig.from_dict({**bd, "theme": "gold", "emotion": "surprised", "mouth_open": True, "badge": base.badge or "【徹底解説】"})
-    cfg_b = ThumbnailConfig.from_dict({**bd, "theme": "red", "emotion": "angry", "mouth_open": False, "badge": "【緊急警告】", "title_line2": w_t2, "highlight_word": w_hw, "sub_hook": ""})
+    cfg_b = ThumbnailConfig.from_dict({**bd, "layout": b_layout, "theme": "red", "emotion": "angry", "mouth_open": False, "badge": "【緊急警告】", "title_line2": w_t2, "highlight_word": w_hw, "sub_hook": ""})
     return {"A": cfg_a, "B": cfg_b}
 
 

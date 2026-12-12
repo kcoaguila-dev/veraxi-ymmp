@@ -20,6 +20,7 @@ class VoiceClip(IRClip):
     subtitle_position: str
     subtitle_style: str
     audio_query: Optional[Dict[str, Any]] = None
+    chapter: Optional[str] = None
 
 @dataclass
 class CharacterClip(IRClip):
