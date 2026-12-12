@@ -124,6 +124,12 @@ CHAR_COLORS: Dict[str, Tuple[int, int, int, int]] = {
     "ずんだもん": (34, 197, 94, 255),  # Vibrant Zunda Green (#22C55E)
     "四国めたん": (236, 72, 153, 255),  # Vibrant Pink (#EC4899)
     "春日部つむぎ": (249, 115, 22, 255),  # Vibrant Orange (#F97316)
+    "波音リツ": (225, 29, 72, 255),  # Crimson Rose (#E11D48)
+    "雨晴はう": (14, 165, 233, 255),  # Sky Blue (#0EA5E9)
+    "玄野武宏": (59, 130, 246, 255),  # Cobalt Blue (#3B82F6)
+    "白上虎太郎": (234, 179, 8, 255),  # Amber Gold (#EAB308)
+    "青山龍星": (20, 184, 166, 255),  # Deep Teal (#14B8A6)
+    "冥鳴ひまり": (168, 85, 247, 255),  # Violet (#A855F7)
     "default": DEFAULT_CHAR_COLOR,
 }
 

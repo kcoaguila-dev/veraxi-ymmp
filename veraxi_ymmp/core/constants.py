@@ -18,6 +18,12 @@ DEFAULT_SPEAKER_MAP: Dict[str, int] = {
     "ずんだもん": 3,
     "四国めたん": 2,
     "春日部つむぎ": 8,
+    "波音リツ": 9,
+    "雨晴はう": 10,
+    "玄野武宏": 11,
+    "白上虎太郎": 12,
+    "青山龍星": 13,
+    "冥鳴ひまり": 14,
 }
 
 # Default asset paths
@@ -86,7 +92,18 @@ DEFAULT_BG_FILL_ZOOM: float = 187.5
 DEFAULT_SUBTITLE_SAFE_BOTTOM_MARGIN: float = 50.0
 DEFAULT_SUBTITLE_BOTTOM_EDGE_Y: float = (DEFAULT_CANVAS_HEIGHT / 2.0) - DEFAULT_SUBTITLE_SAFE_BOTTOM_MARGIN
 DEFAULT_SUBTITLE_CENTER_Y: float = 345.0
-KNOWN_CHARACTERS: tuple[str, ...] = ("ずんだもん", "四国めたん", "春日部つむぎ", "Zundamon")
+KNOWN_CHARACTERS: tuple[str, ...] = (
+    "ずんだもん",
+    "四国めたん",
+    "春日部つむぎ",
+    "波音リツ",
+    "雨晴はう",
+    "玄野武宏",
+    "白上虎太郎",
+    "青山龍星",
+    "冥鳴ひまり",
+    "Zundamon",
+)
 
 # Upstream audio gain staging targets (ITU-R BS.1770 / EBU R128)
 DEFAULT_SPEECH_TARGET_LUFS: float = -16.0
@@ -98,6 +115,12 @@ DEFAULT_SPEAKER_SPEED_MAP: Dict[str, float] = {
     "ずんだもん": 1.00,
     "四国めたん": 1.00,
     "春日部つむぎ": 1.00,
+    "波音リツ": 1.00,
+    "雨晴はう": 1.00,
+    "玄野武宏": 1.00,
+    "白上虎太郎": 1.00,
+    "青山龍星": 1.00,
+    "冥鳴ひまり": 1.00,
 }
 DEFAULT_SPEECH_PADDING_SEC: float = 0.05
 DEFAULT_PUNCHLINE_PAUSE_SEC: float = 0.25

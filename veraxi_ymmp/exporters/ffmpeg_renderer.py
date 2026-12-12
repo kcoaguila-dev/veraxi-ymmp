@@ -113,6 +113,16 @@ def _merge_timestamps(pts: set[float]) -> List[float]:
     return merged
 
 
+def _apply_camera_crop(img: Image.Image, zoom: float, pan_x: float, pan_y: float) -> Image.Image:
+    if zoom <= 1.005:
+        return img
+    w, h = img.size
+    cw, ch = max(1, int(round(w / zoom))), max(1, int(round(h / zoom)))
+    cx = max(0, min(w - cw, int(round((w - cw) * 0.5 + pan_x))))
+    cy = max(0, min(h - ch, int(round((h - ch) * 0.5 + pan_y))))
+    return img.crop((cx, cy, cx + cw, cy + ch)).resize((w, h), Image.Resampling.LANCZOS)
+
+
 @dataclass
 class _FFState:
     ir: TimelineIR
@@ -132,6 +142,7 @@ class _FFState:
     broll_events: List[Tuple[Image.Image, int, int, float, float, bool]] = field(default_factory=list)
     broll_ranges: List[Tuple[float, float]] = field(default_factory=list)
     hook_hide_ranges: List[Tuple[float, float]] = field(default_factory=list)
+    camera_events: List[Tuple[float, float, float, float, float]] = field(default_factory=list)
     scene_concat: Optional[Path] = None
     char_concat_streams: List[Tuple[Path, int, int]] = field(default_factory=list)
 
@@ -331,6 +342,13 @@ class FFmpegRenderer:
         if self.fast_qa_duration is not None:
             st.total_duration = min(st.total_duration, float(self.fast_qa_duration))
 
+        for cs in getattr(st.ir, "camera_shots", []):
+            cs_s = st.frame_to_time.get(cs.start_frame, cs.start_frame / float(st.fps))
+            cs_end_fr = cs.start_frame + cs.length
+            cs_e = st.frame_to_time.get(cs_end_fr, cs_end_fr / float(st.fps))
+            if cs_e > cs_s and float(cs.zoom) > 1.005:
+                st.camera_events.append((cs_s, cs_e, float(cs.zoom), float(cs.pan_x), float(cs.pan_y)))
+
     def _collect_broll_stage(self, st: _FFState) -> None:
         for d_clip in st.ir.dynamic_image_clips:
             src_img = Path(d_clip.image_path)
@@ -384,11 +402,13 @@ class FFmpegRenderer:
             pts.update((max(0.0, min(st.total_duration, s_t)), max(0.0, min(st.total_duration, e_t))))
         for _, _, _, s_t, e_t in st.bubble_events:
             pts.update((max(0.0, min(st.total_duration, s_t)), max(0.0, min(st.total_duration, e_t))))
+        for s_t, e_t, _, _, _ in st.camera_events:
+            pts.update((max(0.0, min(st.total_duration, s_t)), max(0.0, min(st.total_duration, e_t))))
         merged = _merge_timestamps(pts)
         if merged[-1] < st.total_duration:
             merged[-1] = st.total_duration
 
-        cache: Dict[Tuple[Tuple[int, ...], Tuple[int, ...]], Path] = {}
+        cache: Dict[Tuple[Tuple[int, ...], Tuple[int, ...], Tuple[float, float, float]], Path] = {}
         concat_p = st.tmp_dir / "scene_concat.txt"
         lines = ["ffconcat version 1.0"]
         last_p: Optional[Path] = None
@@ -401,11 +421,14 @@ class FFmpegRenderer:
             t_mid = (t_s + t_e) * 0.5
             act_b = tuple(i for i, (_, _, _, bs, be, _) in enumerate(st.broll_events) if bs <= t_mid < be)
             act_u = tuple(i for i, (_, _, _, bs, be) in enumerate(st.bubble_events) if bs <= t_mid < be)
-            key = (act_b, act_u)
+            cam_key = next(((zm, px, py) for cs_s, cs_e, zm, px, py in st.camera_events if cs_s <= t_mid < cs_e), (1.0, 0.0, 0.0))
+            key = (act_b, act_u, cam_key)
             if key not in cache:
                 comp = base_canvas.copy()
                 for bi in act_b:
                     _safe_alpha_composite(comp, st.broll_events[bi][0], st.broll_events[bi][1], st.broll_events[bi][2])
+                if cam_key[0] > 1.005:
+                    comp = _apply_camera_crop(comp, cam_key[0], cam_key[1], cam_key[2])
                 for bui in act_u:
                     _safe_alpha_composite(comp, st.bubble_events[bui][0], st.bubble_events[bui][1], st.bubble_events[bui][2])
                 sp_path = st.tmp_dir / f"scene_{len(cache):03d}.png"

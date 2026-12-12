@@ -159,6 +159,8 @@ def render_financial_trend_chart(
     revenue_label: str = "売上高",
     profit_label: str = "純利益",
     unit_label: str = "億円",
+    highlight_index: Optional[int] = None,
+    highlight_label: str = "",
 ) -> Path:
     """Render a 1320x700 dual-axis financial trend chart (bars + profit line)."""
     import matplotlib
@@ -209,6 +211,38 @@ def render_financial_trend_chart(
             fontweight="bold",
             color="#1E40AF",
         )
+
+    if highlight_index is not None and 0 <= highlight_index < len(bars):
+        from matplotlib.patches import Rectangle
+
+        hb = bars[highlight_index]
+        pad_x = 0.16
+        y_lo = min(0.0, float(hb.get_y()))
+        y_hi = max(0.0, float(hb.get_height()))
+        y_span = max(1.0, max(revenue_values) - min(0.0, min(revenue_values)))
+        rect = Rectangle(
+            (hb.get_x() - pad_x, y_lo - y_span * 0.03),
+            hb.get_width() + pad_x * 2,
+            (y_hi - y_lo) + y_span * 0.08,
+            linewidth=3.2,
+            edgecolor="#DC2626",
+            facecolor=(220 / 255.0, 38 / 255.0, 38 / 255.0, 0.10),
+            zorder=5,
+        )
+        ax1.add_patch(rect)
+        if highlight_label:
+            ax1.annotate(
+                highlight_label,
+                xy=(highlight_index, y_hi),
+                xytext=(0, 14),
+                textcoords="offset points",
+                ha="center",
+                fontsize=12,
+                fontweight="bold",
+                color="#FFFFFF",
+                bbox={"boxstyle": "round,pad=0.35", "facecolor": "#DC2626", "edgecolor": "#991B1B"},
+                zorder=6,
+            )
 
     ax1.set_title(title, fontsize=18, fontweight="bold", color="#0F172A", pad=14)
     plt.tight_layout()
@@ -263,6 +297,63 @@ def render_framed_photo_card(
         sw = int(draw.textlength(source_credit, font=s_font)) + 28
         draw.rounded_rectangle([28, CENTER_STAGE_H - 58, 28 + sw, CENTER_STAGE_H - 22], radius=10, fill=(15, 23, 42, 210))
         draw.text((28 + sw / 2, CENTER_STAGE_H - 40), source_credit, font=s_font, fill=(248, 250, 252, 255), anchor="mm")
+
+    out = Path(out_path)
+    out.parent.mkdir(parents=True, exist_ok=True)
+    card.save(out, "PNG")
+    return out
+
+
+def render_document_callout_card(
+    out_path: Union[str, Path],
+    title: str,
+    quote_lines: Sequence[str],
+    highlight_text: str,
+    source_label: str = "",
+    badge_text: str = "調査資料",
+) -> Path:
+    """Render a 1320x700 primary-source document excerpt card with a bold red callout box."""
+    card = Image.new("RGBA", (CENTER_STAGE_W, CENTER_STAGE_H), (0, 0, 0, 0))
+    draw = ImageDraw.Draw(card)
+    draw.rounded_rectangle(
+        [8, 8, CENTER_STAGE_W - 8, CENTER_STAGE_H - 8],
+        radius=24,
+        fill=(248, 250, 252, 252),
+        outline=(71, 85, 105, 255),
+        width=4,
+    )
+
+    if badge_text:
+        b_font = _load_broll_font(26, bold=True)
+        bw = int(draw.textlength(badge_text, font=b_font)) + 40
+        draw.rounded_rectangle([40, 32, 40 + bw, 84], radius=12, fill=(220, 38, 38, 255))
+        draw.text((40 + bw / 2, 58), badge_text, font=b_font, fill=(255, 255, 255, 255), anchor="mm")
+
+    t_font = _fit_font(draw, title, _load_broll_font(40, bold=True), max_width=CENTER_STAGE_W - 120, base_size=40, min_size=26)
+    draw.text((CENTER_STAGE_W // 2, 128), title, font=t_font, fill=(15, 23, 42, 255), anchor="mm")
+
+    q_font = _load_broll_font(30, bold=False)
+    y_cur = 186
+    for raw_ln in quote_lines[:4]:
+        for wrapped_ln in textwrap.wrap(raw_ln.strip(), width=36)[:2]:
+            draw.text((68, y_cur), wrapped_ln, font=q_font, fill=(51, 65, 85, 255), anchor="lm")
+            y_cur += 44
+
+    box_top = max(y_cur + 14, 390)
+    box_bot = min(CENTER_STAGE_H - 84, box_top + 160)
+    draw.rounded_rectangle(
+        [52, box_top, CENTER_STAGE_W - 52, box_bot],
+        radius=18,
+        fill=(254, 226, 226, 255),
+        outline=(220, 38, 38, 255),
+        width=6,
+    )
+    hl_font = _fit_font(draw, highlight_text, _load_broll_font(44, bold=True), max_width=CENTER_STAGE_W - 150, base_size=44, min_size=26)
+    draw.text((CENTER_STAGE_W // 2, (box_top + box_bot) // 2), highlight_text, font=hl_font, fill=(153, 27, 27, 255), anchor="mm")
+
+    if source_label:
+        s_font = _load_broll_font(22, bold=True)
+        draw.text((CENTER_STAGE_W - 48, CENTER_STAGE_H - 40), f"出典：{source_label}", font=s_font, fill=(100, 116, 139, 255), anchor="rm")
 
     out = Path(out_path)
     out.parent.mkdir(parents=True, exist_ok=True)
