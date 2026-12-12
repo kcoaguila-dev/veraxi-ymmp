@@ -655,7 +655,7 @@ class FFmpegRenderer:
                 ir=ir,
                 tmp_dir=Path(tmp_str),
                 fps=fps,
-                out_fps=30 if is_vertical else fps,
+                out_fps=int(opts.get("out_fps") or min(30, fps)),
                 is_vertical=is_vertical,
                 target_w=1080 if is_vertical else 1920,
                 target_h=1920 if is_vertical else 1080,
