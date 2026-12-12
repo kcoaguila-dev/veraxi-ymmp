@@ -72,8 +72,8 @@ def create_speech_bubble(
     """Creates a beautiful white speech bubble with a dynamic border, drop shadow, and wrapped black text."""
     target_canvas_w = 980 if is_vertical else 1920
     target_canvas_h = 320 if is_vertical else 360
-    target_wrap_w = 16 if is_vertical else 20
-    target_font_size = 46 if is_vertical else 52
+    target_wrap_w = 14 if is_vertical else 20
+    target_font_size = 54 if is_vertical else 52
 
     geom = calculate_speech_plate_geometry(
         text=text,
@@ -155,6 +155,7 @@ class _RenderContext:
     right_side_chars: List[str] = field(default_factory=list)
     has_alternating_right: bool = False
     broll_ranges: List[Tuple[float, float]] = field(default_factory=list)
+    hook_hide_ranges: List[Tuple[float, float]] = field(default_factory=list)
     bgs: List[Any] = field(default_factory=list)
     brolls: List[Any] = field(default_factory=list)
     get_active_right_char: Optional[Callable[[float], str]] = None
@@ -249,7 +250,10 @@ class MoviePyRenderer:
             border_color = get_char_color(vc.character)
 
             bubble = create_speech_bubble(vc.text, dur, border_color, is_vertical=ctx.is_vertical).with_start(start_time)
-            bubble_y = getattr(bubble, "layout_y", 1380 if ctx.is_vertical else 725)
+            if ctx.is_vertical:
+                bubble_y = 1380 if start_time < 0.05 else 1090
+            else:
+                bubble_y = getattr(bubble, "layout_y", 725)
             bubble = bubble.with_position(("center", bubble_y))
             ctx.bubbles_list.append(bubble)
 
@@ -309,7 +313,10 @@ class MoviePyRenderer:
             else:
                 img = ImageClip(str(d_clip.image_path)).with_start(start_t).with_duration(dur)
                 if ctx.is_vertical:
-                    img = (img if getattr(img, "w", 0) == 1080 else img.resized(width=1080)).with_position(("center", 60))
+                    is_fullbleed = getattr(img, "h", 0) >= 1900
+                    if not is_fullbleed and getattr(img, "w", 0) != 1080:
+                        img = img.resized(width=1080)
+                    img = img.with_position("center" if is_fullbleed else ("center", 340))
                 else:
                     img = img.resized((1920, 1080)).with_position("center")
                 ctx.brolls.append(img)
@@ -353,20 +360,55 @@ class MoviePyRenderer:
         # Base Background (Layer 0) - ensure default background is always present under slides
         # Optional local classroom.jpg is preferred; default_dark.png is the
         # committed fallback when it is absent (see assets/ASSETS.md).
-        from veraxi_ymmp.core.constants import resolve_background_image
-        default_bg_path = resolve_background_image()
-        if default_bg_path.exists():
-            bg_img = ImageClip(str(default_bg_path)).with_duration(ctx.total_duration)
-            if ctx.is_vertical:
-                bg_img = bg_img.resized(height=1920).with_position("center")
-            else:
-                bg_img = bg_img.resized((1920, 1080)).with_position("center")
-            ctx.video_clips.insert(0, bg_img)
+        if ctx.is_vertical:
+            from PIL import Image, ImageDraw
+            from veraxi_ymmp.graphics.broll_shorts import _load_broll_font
+            bg_img_pil = Image.new("RGB", (1080, 1920), (253, 246, 236))
+            hook_title = ""
+            try:
+                if ctx.ir.dynamic_image_clips:
+                    import json as _json
+                    m_path = Path(str(ctx.ir.dynamic_image_clips[0].image_path)).parent.parent / "broll_manifest.json"
+                    if m_path.exists():
+                        m_data = _json.loads(m_path.read_text(encoding="utf-8"))
+                        if isinstance(m_data, list) and m_data:
+                            hook_title = str(m_data[0].get("hook_text", "")).strip()
+            except Exception:
+                pass
+            if hook_title:
+                bdraw = ImageDraw.Draw(bg_img_pil)
+                raw_lines = [ln.strip() for ln in hook_title.splitlines() if ln.strip()]
+                if len(raw_lines) >= 4:
+                    top_lines = ["".join(raw_lines[:2]), "".join(raw_lines[2:4])]
+                elif len(raw_lines) >= 2:
+                    top_lines = raw_lines[:2]
+                else:
+                    s = raw_lines[0] if raw_lines else hook_title
+                    mid = max(1, len(s) // 2)
+                    top_lines = [s[:mid], s[mid:]]
+                sz = 68
+                while sz > 40:
+                    f_top = _load_broll_font(sz, bold=True)
+                    if all(bdraw.textlength(ln, font=f_top) <= 980.0 for ln in top_lines):
+                        break
+                    sz -= 4
+                f_top = _load_broll_font(sz, bold=True)
+                for idx, ln in enumerate(top_lines[:2]):
+                    bdraw.text((540, 148 + idx * int(sz * 1.25)), ln, font=f_top, fill=(24, 24, 27), anchor="mm")
+                bdraw.rectangle([140, 306, 940, 314], fill=(220, 38, 38))
+            base_clip = ImageClip(np.array(bg_img_pil)).with_duration(ctx.total_duration).with_position("center")
+            ctx.video_clips.insert(0, base_clip)
         else:
-            # Fallback to in-memory Pro Dark Slate (#0F172A) canvas
-            bg_size = (1080, 1920) if ctx.is_vertical else (1920, 1080)
-            fallback_bg = ColorClip(size=bg_size, color=(15, 23, 42), duration=ctx.total_duration).with_position("center")
-            ctx.video_clips.insert(0, fallback_bg)
+            from veraxi_ymmp.core.constants import resolve_background_image
+            default_bg_path = resolve_background_image()
+            if default_bg_path.exists():
+                bg_img = ImageClip(str(default_bg_path)).with_duration(ctx.total_duration)
+                bg_img = bg_img.resized((1920, 1080)).with_position("center")
+                ctx.video_clips.insert(0, bg_img)
+            else:
+                bg_size = (1920, 1080)
+                fallback_bg = ColorClip(size=bg_size, color=(15, 23, 42), duration=ctx.total_duration).with_position("center")
+                ctx.video_clips.insert(0, fallback_bg)
 
         ctx.video_clips.extend(ctx.bgs)
         ctx.video_clips.extend(ctx.brolls)
@@ -416,10 +458,10 @@ class MoviePyRenderer:
             return active
 
         if ctx.is_vertical:
-            ctx.char_height = 1320
-            ctx.y_pos = 1920 - ctx.char_height + 160
+            ctx.char_height = 380
+            ctx.y_pos = 1520
             for c in ctx.unique_chars:
-                ctx.x_offsets[c] = 'center'
+                ctx.x_offsets[c] = 24
         else:
             ctx.char_height = 1250
             ctx.y_pos = 1080 - ctx.char_height + 250
@@ -437,6 +479,7 @@ class MoviePyRenderer:
                     ctx.x_offsets[c] = int(i * spacing)
 
         ctx.broll_ranges = []
+        ctx.hook_hide_ranges = []
         for d_clip in ctx.ir.dynamic_image_clips:
             is_bg = _is_background_clip(d_clip)
             if not is_bg:
@@ -444,6 +487,14 @@ class MoviePyRenderer:
                 e_fr = d_clip.start_frame + d_clip.length
                 d_t = ctx.total_duration - s_t if d_clip.length == -1 or e_fr not in ctx.frame_to_time else (ctx.frame_to_time[e_fr] - s_t)
                 ctx.broll_ranges.append((s_t, s_t + d_t))
+                if ctx.is_vertical and s_t < 0.05:
+                    try:
+                        from PIL import Image as _PILImage
+                        with _PILImage.open(str(d_clip.image_path)) as _im:
+                            if _im.height >= 1900:
+                                ctx.hook_hide_ranges.append((s_t, s_t + d_t))
+                    except Exception:
+                        pass
 
         def is_in_broll(t: float) -> bool:
             for bs, be in ctx.broll_ranges:
@@ -506,7 +557,7 @@ class MoviePyRenderer:
                 bx: Union[str, int, float] = base_x
                 by: float = float(ctx.y_pos)
                 if ctx.is_vertical:
-                    if get_active_vertical_speaker(t) != c_name:
+                    if any(hs <= t < he for hs, he in ctx.hook_hide_ranges) or get_active_vertical_speaker(t) != c_name:
                         return (-9999, -9999.0)
                 elif is_in_broll(t):
                     spk = get_active_speaker(t)
@@ -556,7 +607,7 @@ class MoviePyRenderer:
         def make_mouth_mask(c_name: str, e_clips: Dict[str, Dict[str, Any]]) -> Callable[[float], np.ndarray]:
             def get_mouth_mask(t: float) -> np.ndarray:
                 if ctx.is_vertical:
-                    if get_active_vertical_speaker(t) != c_name:
+                    if any(hs <= t < he for hs, he in ctx.hook_hide_ranges) or get_active_vertical_speaker(t) != c_name:
                         h, w = e_clips["neutral"]["open_mask"].shape[:2] if "neutral" in e_clips else (700, 700)
                         return np.zeros((h, w), dtype=np.uint8)
                 elif is_in_broll(t):

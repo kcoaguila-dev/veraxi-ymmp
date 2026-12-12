@@ -19,7 +19,7 @@ from typing import Any, Dict, List, Optional, Union, cast
 from veraxi_ymmp.app.compiler import YMMPCompiler
 from veraxi_ymmp.core.ir import TimelineIR, UploadResult, VideoPublishMetadata
 from veraxi_ymmp.core.logging import logger
-from veraxi_ymmp.exporters.moviepy_renderer import MoviePyRenderer
+from veraxi_ymmp.exporters.ffmpeg_renderer import FFmpegRenderer
 from veraxi_ymmp.core.ports import VideoPublisher, PipelineProgressCallback
 from veraxi_ymmp.exporters.premiere_exporter import PremiereExporter, export_to_premiere as export_to_premiere
 from veraxi_ymmp.exporters.srt_generator import generate_srt
@@ -519,7 +519,7 @@ class ProjectPipeline:
                         options={"fast_qa_duration": effective_qa_duration},
                     )
                 else:
-                    MoviePyRenderer(
+                    FFmpegRenderer(
                         timeline_ir,
                         fast_qa_duration=effective_qa_duration,
                     ).export(
@@ -550,7 +550,7 @@ class ProjectPipeline:
                     else None
                 )
                 if exporter is None:
-                    exporter = MoviePyRenderer(timeline_ir)
+                    exporter = FFmpegRenderer(timeline_ir)
                 exporter.export(
                     timeline_ir,
                     master_video_path,

@@ -22,6 +22,7 @@ from veraxi_ymmp.graphics.broll_shorts import (
     _fit_font,
     _load_broll_font,
     render_vertical_clash_banner,
+    dispatch_vertical_special_slide,
     render_vertical_metric_banner,
 )
 
@@ -862,8 +863,7 @@ def render_from_manifest(
         elif stype in ("official_image", "image"):
             from veraxi_ymmp.graphics.official_assets import render_official_image_slide
             render_official_image_slide(
-                out_path=dest, title=spec.get("title", ""),
-                image_path=spec.get("image_path", spec.get("image", spec.get("asset", ""))),
+                out_path=dest, title=spec.get("title", ""), image_path=spec.get("image_path", spec.get("image", spec.get("asset", ""))),
                 source_citation=spec.get("source_citation", spec.get("source", spec.get("citation", "公式ドキュメント"))),
                 step_tag=spec.get("step_tag", "公式発表"), caption=spec.get("caption", spec.get("takeaway_text", spec.get("impact_text", ""))),
                 theme_color=theme_color, is_vertical=spec_vertical, verification_badge=spec.get("verification_badge", "公式発表"),
@@ -873,15 +873,15 @@ def render_from_manifest(
         elif stype in ("official_data", "official_stat"):
             from veraxi_ymmp.graphics.official_assets import render_official_data_slide
             render_official_data_slide(
-                out_path=dest, title=spec.get("title", ""),
-                hero_metric=spec.get("hero_metric", spec.get("metric", spec.get("hero_title", ""))),
+                out_path=dest, title=spec.get("title", ""), hero_metric=spec.get("hero_metric", spec.get("metric", spec.get("hero_title", ""))),
                 metric_label=spec.get("metric_label", spec.get("status_pill", spec.get("hero_status", ""))),
                 source_citation=spec.get("source_citation", spec.get("source", spec.get("citation", "公的データ"))),
                 step_tag=spec.get("step_tag", "公式データ"), impact_tag=spec.get("impact_tag", spec.get("bottom_tag", "結論")),
                 impact_text=spec.get("impact_text", spec.get("bottom_text", spec.get("takeaway_text", ""))),
-                verification_badge=spec.get("verification_badge", "VERIFIED"), theme_color=theme_color,
-                category_tag=spec.get("category_tag", ""), is_vertical=spec_vertical,
+                verification_badge=spec.get("verification_badge", "VERIFIED"), theme_color=theme_color, category_tag=spec.get("category_tag", ""), is_vertical=spec_vertical,
             )
+        elif stype in ("hook", "shorts_hook", "photo_beat", "vertical_photo"):
+            dispatch_vertical_special_slide(stype, spec, dest, proj_dir, theme_color)
         elif stype in ("matrix", "flow", "architecture", "value_chain", "domino", "causality", "chain", "spotlight", "portrait", "evidence_image"):
             from veraxi_ymmp.graphics.infographic import render_infographic_slide
             render_infographic_slide(stype, spec, dest, theme_color, spec_vertical)
