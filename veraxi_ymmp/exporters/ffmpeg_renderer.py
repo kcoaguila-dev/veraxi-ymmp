@@ -710,14 +710,15 @@ class FFmpegRenderer:
             if not ac.audio_path or not Path(ac.audio_path).exists():
                 continue
             aud_p = Path(ac.audio_path)
-            s_t = ac.start_frame / float(st.fps)
+            s_t = st.frame_to_time.get(ac.start_frame, ac.start_frame / float(st.fps))
+            e_t = st.frame_to_time.get(ac.start_frame + ac.length, (ac.start_frame + ac.length) / float(st.fps)) if ac.length > 0 else st.total_duration
             is_bgm = (
                 ac.length == -1
                 or aud_p.parent.name.lower() == "bgm"
                 or aud_p.suffix.lower() in (".mp3", ".m4a", ".ogg")
             )
             if is_bgm:
-                dur = max(0.0, st.total_duration - s_t) if ac.length == -1 else max(0.1, ac.length / float(st.fps))
+                dur = max(0.0, st.total_duration - s_t) if ac.length == -1 else max(0.1, e_t - s_t)
                 duck = (DEFAULT_BGM_DUCKING_VOLUME / 100.0) if st.talk_times else 1.0
                 vol = ac.volume * duck if ac.volume > 0.5 else ac.volume
                 st.audio_events.append((aud_p, s_t, dur, vol, True))
