@@ -64,7 +64,7 @@ def render_chunked_video(
     codec: str,
     codec_args: List[str],
     master_audio: Path,
-    chunk_sec: float = 240.0,
+    chunk_sec: float = 150.0,
 ) -> None:
     """Render video in chunk_sec segments and mux with master_audio."""
     t0 = _time.time()
@@ -104,7 +104,7 @@ def render_chunked_video(
             "-map", "[vout]", "-an", "-threads", "1",
             "-c:v", codec, *codec_args, "-r", str(st.out_fps), "-t", f"{seg_dur:.3f}", str(seg_mp4),
         ])
-        proc = subprocess.run(cmd, capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=600)
+        proc = subprocess.run(cmd, capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=1200)
         if proc.returncode != 0:
             raise RuntimeError(f"FFmpeg chunk {seg_idx} exited with {proc.returncode}: {proc.stderr[-500:]}")
         seg_paths.append(seg_mp4)
