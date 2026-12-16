@@ -114,16 +114,16 @@ DEFAULT_AUDIO_SAMPLE_RATE: int = 48000
 
 # Audio tempo sculpting and zero-gap clamping defaults
 DEFAULT_SPEAKER_SPEED_MAP: Dict[str, float] = {
-    "ずんだもん": 1.24,
-    "四国めたん": 1.24,
-    "春日部つむぎ": 1.24,
-    "波音リツ": 1.24,
-    "雨晴はう": 1.24,
-    "玄野武宏": 1.24,
-    "白上虎太郎": 1.24,
-    "青山龍星": 1.24,
-    "冥鳴ひまり": 1.24,
-    "剣崎雌雄": 1.24,
+    "ずんだもん": 1.20,
+    "四国めたん": 1.20,
+    "春日部つむぎ": 1.16,
+    "波音リツ": 1.20,
+    "雨晴はう": 1.20,
+    "玄野武宏": 1.20,
+    "白上虎太郎": 1.20,
+    "青山龍星": 1.20,
+    "冥鳴ひまり": 1.20,
+    "剣崎雌雄": 1.20,
 }
 DEFAULT_SPEECH_PADDING_SEC: float = 0.05
 DEFAULT_PUNCHLINE_PAUSE_SEC: float = 0.25
