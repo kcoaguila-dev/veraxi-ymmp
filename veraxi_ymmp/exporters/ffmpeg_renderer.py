@@ -1,5 +1,6 @@
 import json
 import logging
+import os
 import re
 import subprocess
 import tempfile
@@ -39,6 +40,8 @@ def _get_ffmpeg_exe() -> str:
 @lru_cache(maxsize=1)
 def _detect_h264_encoder(ffmpeg_exe: str) -> Tuple[str, List[str]]:
     """Probe hardware H.264 encoders in priority order, falling back to libx264."""
+    if os.environ.get("VERAXI_FORCE_LIBX264") == "1":
+        return "libx264", ["-preset", "veryfast", "-tune", "zerolatency", "-crf", "19"]
     candidates: List[Tuple[str, List[str]]] = [
         ("h264_nvenc", ["-preset", "p4", "-cq", "20", "-b:v", "0"]), ("h264_qsv", ["-preset", "faster", "-global_quality", "20"]),
         ("h264_amf", ["-quality", "balanced", "-rc", "cqp", "-qp_i", "20", "-qp_p", "20"]), ("libx264", ["-preset", "veryfast", "-tune", "zerolatency", "-crf", "19"]),
@@ -56,7 +59,6 @@ def _detect_h264_encoder(ffmpeg_exe: str) -> Tuple[str, List[str]]:
         except Exception:
             continue
     return "libx264", ["-preset", "veryfast", "-crf", "18"]
-
 
 def _probe_wav_duration(path: Path) -> float:
     if path.suffix.lower() == ".wav":
@@ -784,30 +786,27 @@ class FFmpegRenderer:
     def _run_ffmpeg(self, st: _FFState, out_p: Path, ffmpeg_exe: str, codec: str, codec_args: List[str]) -> None:
         assert st.scene_concat is not None
         effective_audio = self._premix_audio_chunks(st, ffmpeg_exe)
+        if st.total_duration > 300.0 and len(effective_audio) == 1:
+            from veraxi_ymmp.exporters.ffmpeg_chunked import render_chunked_video
+            render_chunked_video(st, out_p, ffmpeg_exe, codec, codec_args, effective_audio[0][0])
+            return
         cmd: List[str] = [ffmpeg_exe, "-y", "-f", "concat", "-safe", "0", "-i", str(st.scene_concat)]
         next_idx = 1
-
         char_inputs: List[Tuple[int, int, int]] = []
         for c_txt, cx, cy in st.char_concat_streams:
             cmd.extend(["-f", "concat", "-safe", "0", "-i", str(c_txt)])
             char_inputs.append((next_idx, cx, cy))
             next_idx += 1
-
         audio_inputs: List[Tuple[int, float, float, float, bool]] = []
         for ap, s_t, dur, vol, is_bgm in effective_audio:
-            if is_bgm:
-                cmd.extend(["-stream_loop", "-1", "-i", str(ap)])
-            else:
-                cmd.extend(["-i", str(ap)])
+            cmd.extend(["-stream_loop", "-1", "-i", str(ap)] if is_bgm else ["-i", str(ap)])
             audio_inputs.append((next_idx, s_t, dur, vol, is_bgm))
             next_idx += 1
-
         fc_lines: List[str] = [f"[0:v]fps={st.out_fps},format=rgba[v0]"]
         cur_v = "v0"
         for step, (idx, cx, cy) in enumerate(char_inputs, start=1):
             nxt = f"v{step}"
-            fc_lines.append(f"[{idx}:v]fps={st.out_fps},format=rgba[ch{step}]")
-            fc_lines.append(f"[{cur_v}][ch{step}]overlay={cx}:{cy}:eof_action=pass:shortest=0[{nxt}]")
+            fc_lines.extend([f"[{idx}:v]fps={st.out_fps},format=rgba[ch{step}]", f"[{cur_v}][ch{step}]overlay={cx}:{cy}:eof_action=pass:shortest=0[{nxt}]"])
             cur_v = nxt
         if st.is_vertical:
             fc_lines.append(f"[{cur_v}]format=yuv420p[vout]")
@@ -818,8 +817,7 @@ class FFmpegRenderer:
         for i, (idx, s_t, dur, vol, is_bgm) in enumerate(audio_inputs):
             parts = [f"atrim=0:{dur:.3f}", "asetpts=PTS-STARTPTS", f"volume={vol:.4f}"]
             if is_bgm and not st.is_vertical and dur > 3.5:
-                parts.append("afade=t=in:st=0:d=1.5")
-                parts.append(f"afade=t=out:st={dur - 1.5:.3f}:d=1.5")
+                parts.extend(["afade=t=in:st=0:d=1.5", f"afade=t=out:st={dur - 1.5:.3f}:d=1.5"])
             elif is_bgm and not st.is_vertical and dur > 2.2:
                 parts.append(f"afade=t=out:st={dur - 1.5:.3f}:d=1.5")
             if s_t > 0.001:
@@ -829,7 +827,6 @@ class FFmpegRenderer:
             a_labels.append(f"[a{i}]")
         if a_labels:
             fc_lines.append("".join(a_labels) + f"amix=inputs={len(a_labels)}:duration=longest:normalize=0[aout]")
-
         fc_script = st.tmp_dir / "filter_complex.txt"
         fc_script.write_text(";\n".join(fc_lines), encoding="utf-8")
         cmd.extend(["-filter_complex_threads", "1", "-filter_complex_script", str(fc_script), "-map", "[vout]"])
