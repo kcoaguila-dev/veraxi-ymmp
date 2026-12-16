@@ -90,6 +90,19 @@ def audit_script(script_path: Path) -> list[str]:
             issues.append(f"[{i:03d}] space in tts_text causes 0.35s VoiceVox pause: {tts[:40]}")
         if "なのだ" in txt and tts and "なのだ" not in tts:
             issues.append(f"[{i:03d}] tts_text dropped なのだ: {tts[:40]}")
+        qp = script_path.parent / "audio" / f"{i:03d}_{sp}.query.json"
+        if qp.exists():
+            try:
+                qdata = json.loads(qp.read_text(encoding="utf-8"))
+                ph = ["".join(mm.get("text", "") for mm in ap.get("moras", [])) for ap in qdata.get("accent_phrases", [])]
+                for k in range(len(ph) - 1):
+                    if len(ph[k]) >= 3 and ph[k] == ph[k + 1]:
+                        issues.append(f"[{i:03d}] duplicate spoken phrase in audio_query ({ph[k]}): {txt[:40]}")
+                for k in range(len(ph) - 3):
+                    if ph[k : k + 2] == ph[k + 2 : k + 4] and sum(len(x) for x in ph[k : k + 2]) >= 5:
+                        issues.append(f"[{i:03d}] duplicate spoken 2-phrase in audio_query ({''.join(ph[k:k+2])}): {txt[:40]}")
+            except Exception:
+                pass
 
         if len(txt) >= 12:
             if txt in seen_long:

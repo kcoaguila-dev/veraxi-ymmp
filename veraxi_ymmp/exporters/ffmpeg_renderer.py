@@ -717,11 +717,7 @@ class FFmpegRenderer:
                 or aud_p.suffix.lower() in (".mp3", ".m4a", ".ogg")
             )
             if is_bgm:
-                dur = (
-                    max(0.0, st.total_duration - s_t)
-                    if ac.length == -1
-                    else max(0.1, ac.length / float(st.fps))
-                )
+                dur = max(0.0, st.total_duration - s_t) if ac.length == -1 else max(0.1, ac.length / float(st.fps))
                 duck = (DEFAULT_BGM_DUCKING_VOLUME / 100.0) if st.talk_times else 1.0
                 vol = ac.volume * duck if ac.volume > 0.5 else ac.volume
                 st.audio_events.append((aud_p, s_t, dur, vol, True))
@@ -729,6 +725,11 @@ class FFmpegRenderer:
                 dur = min(ac.length / float(st.fps), max(0.1, _probe_wav_duration(aud_p) or (ac.length / float(st.fps))))
                 if dur > 0:
                     st.audio_events.append((aud_p, s_t, dur, ac.volume, False))
+        last_bgm_i = max((i for i, ev in enumerate(st.audio_events) if ev[4]), default=None)
+        if last_bgm_i is not None:
+            ap, s_t, dur, vol, is_bgm = st.audio_events[last_bgm_i]
+            if s_t + dur < st.total_duration:
+                st.audio_events[last_bgm_i] = (ap, s_t, max(0.1, st.total_duration - s_t), vol, is_bgm)
 
     def _premix_audio_chunks(
         self, st: _FFState, ffmpeg_exe: str, chunk_size: int = 75

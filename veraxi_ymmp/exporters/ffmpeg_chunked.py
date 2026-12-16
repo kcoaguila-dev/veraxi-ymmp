@@ -116,10 +116,12 @@ def render_chunked_video(
         "\n".join(["ffconcat version 1.0"] + [f"file '{_ff_escape(sp)}'" for sp in seg_paths]) + "\n",
         encoding="utf-8",
     )
+    fade_st = max(0.0, st.total_duration - 2.6)
     mux_cmd = [
         ffmpeg_exe, "-y", "-f", "concat", "-safe", "0", "-i", str(seg_concat),
-        "-i", str(master_audio), "-c:v", "copy", "-c:a", "aac", "-b:a", "192k",
-        "-t", f"{st.total_duration:.3f}", str(out_p),
+        "-i", str(master_audio), "-c:v", "copy",
+        "-af", f"afade=t=out:st={fade_st:.3f}:d=2.4:curve=qsin",
+        "-c:a", "aac", "-b:a", "192k", "-t", f"{st.total_duration:.3f}", str(out_p),
     ]
     mux_proc = subprocess.run(mux_cmd, capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=300)
     if mux_proc.returncode != 0:
