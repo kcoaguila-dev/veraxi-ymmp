@@ -67,3 +67,19 @@ This skill governs thumbnail composition, copywriting, visual QA, and rendering 
      - Is the bottom-right timestamp dead-zone clear?
      - Is there zero text overlap, zero clipping, and zero generic UI box clutter?
    - If any check fails, iterate on `thumbnail_config.json` / `thumbnail_html.py` and re-inspect before handoff.
+
+
+---
+
+## 4. Rival-Grade Split & Bust-Up Character Anchoring (YouTube `Experiments`)
+
+1. **Bust-Up Bottom-Edge Anchoring (Never Float Full-Body Characters):**
+   - Anchor mascot stickers (`ずんだもん`) cleanly as a **bust-up / half-body crop flush against the bottom-right edge** with a white sticker outline (`stroke_width=10`). Never float a full-body character with visible feet in mid-frame.
+2. **True Entity Contrast & Bright Photos:**
+   - In `A vs B` split thumbnails, display **Entity A's real photo on the left** and **Entity B's real photo on the right** (never two photos of the same entity).
+   - Keep real-world photos **bright and un-muddied** (`brightness ~0.72–0.88`, no heavy red/green color wash over faces).
+3. **3-Variant YouTube `Experiments` Package:**
+   - Always prepare 3 distinct `< 2 MB` variants (`1280x720`) for YouTube Studio `Experiments`:
+     - **A (`Before → After` hardware/result split)**
+     - **B (`Entity A vs Entity B` split with concrete irony speech bubbles)**
+     - **C (`カカチャンネル` full-bleed real photo + top brand title + bottom yellow/red-outline hook)**
