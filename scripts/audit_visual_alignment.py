@@ -85,6 +85,11 @@ def audit_script(script_path: Path) -> list[str]:
             issues.append(f"[{i:03d}] persona mismatch ({sp}): {txt[:40]}")
         if any(bad in txt for bad in ("小売が動かず", "0億ドルに賭けた", "【", "】")):
             issues.append(f"[{i:03d}] translation-ese / AI-slop phrase: {txt[:40]}")
+        tts = c.get("tts_text") or ""
+        if " " in tts or "\u3000" in tts:
+            issues.append(f"[{i:03d}] space in tts_text causes 0.35s VoiceVox pause: {tts[:40]}")
+        if "なのだ" in txt and tts and "なのだ" not in tts:
+            issues.append(f"[{i:03d}] tts_text dropped なのだ: {tts[:40]}")
 
         if len(txt) >= 12:
             if txt in seen_long:

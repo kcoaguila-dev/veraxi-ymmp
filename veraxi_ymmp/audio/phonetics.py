@@ -504,6 +504,8 @@ def normalize_tts_text(
     normalized = normalize_kaname_reading(normalized)
     normalized = normalize_okonau_reading(normalized)
     normalized = normalize_bun_reading(normalized)
+    # Strip spaces adjacent to Japanese characters so VoiceVox/OpenJTalk never inserts 0.35s word pauses
+    normalized = re.sub(r"(?<=[^\x00-\x7f])[ \u3000]+|[ \u3000]+(?=[^\x00-\x7f])", "", normalized)
 
     return normalized
 
