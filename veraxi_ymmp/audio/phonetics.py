@@ -99,6 +99,9 @@ def extract_phonetic_blocks(
         return blocks
 
     speed = query.get("speedScale", 1.0) or 1.0
+    pause_scale = query.get("pauseLengthScale", 1.0)
+    if pause_scale is None:
+        pause_scale = 1.0
     t = (query.get("prePhonemeLength", 0.1) or 0.1) / speed
     raw_segments: List[Tuple[float, float, bool]] = []
 
@@ -140,13 +143,17 @@ def extract_phonetic_blocks(
                     open_run = 0.0
 
         if p.get("pause_mora"):
-            pv_len = (p["pause_mora"].get("vowel_length") or 0.0) / speed
+            pv_len = ((p["pause_mora"].get("vowel_length") or 0.0) * float(pause_scale)) / speed
             if pv_len > 0:
                 raw_segments.append((t, t + pv_len, False))
                 t += pv_len
                 open_run = 0.0
 
-    if t < total_dur:
+    if t > total_dur > 0:
+        ratio = total_dur / t
+        raw_segments = [(s * ratio, e * ratio, op) for s, e, op in raw_segments]
+        t = total_dur
+    elif t < total_dur:
         raw_segments.append((t, total_dur, False))
 
     merged: List[List[Any]] = []

@@ -130,3 +130,21 @@ Top YouTube explainer channels (ゆっくり解説, ずんだもん解説) succe
 - **Zero Directive Buy/Sell/Wait Advice:** NEVER tell viewers what they *should* buy, sell, hold, or wait for (`「〜を買うべき」`, `「〜を売るべき」`, `「〜を割るまで待つべき」`, `「今が買い時」` are banned in explainer/analyst lines).
 - **Third-Party Attribution:** Always attribute valuation thresholds and risk stances to the cited primary source or analyst (e.g. `「ダモダラン教授は、本質的価値の1.45兆ドルを下回らない限り割に合わないと分析していますわ。」`).
 - **Editorial Stance:** Present primary-source facts, structural incentives, and valuation math objectively—never act as a licensed investment advisor.
+
+---
+
+## 13. Production-Ready Persona, Translation-ese & Visual Preflight Gates
+
+Before running `veraxi-ymmp run` on **any** project, enforce these deterministic rules and run `venv\Scripts\python.exe scripts/audit_visual_alignment.py projects/<slug>/script.json`:
+
+1. **Strict Character Register Bans (機械的語尾・口調ブレの禁止):**
+   - **ずんだもん:** BANNED from `のだぞ` / `だぞ` / sentence-final `ぞ`, `っす`, `ですわ`, and ungrammatical `ちょっと待つなのだ`.
+   - **四国めたん:** BANNED from plain `だ。` / `〜んだ。` / `〜べきだ。` / `〜のだ` / `〜っす`. Always use `〜わ。`, `〜のよ。`, `〜ですわ。`, `〜べきよ。`.
+   - **春日部つむぎ:** BANNED from stiff male/narrator `だが〜だ。` or Metan's `〜わ。` / `〜の。` / `〜ですわ。`. Always use `〜んっすよ`, `〜んすけど`, `〜じゃん`.
+2. **Anti-Translation-ese (直訳調の禁止):**
+   - Never output literal English-to-Japanese calques like `小売が動かず` ("didn't move at retail" → use `店頭でほとんど売れず`) or `0億ドルに賭けた` ("zero-billion dollar market" → use `未開拓市場に賭けた`).
+3. **Visuals & B-Roll Standards (`scripts/broll_kit.py`):**
+   - **Real People / Products / HQs:** Whenever a named person (CEO, investor, founder), specific hardware board, or company HQ is discussed, use a verified real photograph (Wikimedia Commons / official press photo), NOT generic `irasutoya` illustrations.
+   - **Kaka-Style Center Cards:** Use `scripts/broll_kit.py` for `1480x620` pure-white 1-line title cards with thick black outline (zero rainbow colors, zero AI-slop sub-lines). Use `_p1` progressive reveals so answers are never spoiled on question cuts.
+   - **Zero Text-Card Repeats:** Never repeat the same text-bearing card in non-contiguous cuts, and never exceed 3 consecutive cuts with the same B-roll image.
+   - **Fiscal-Year Parity Labels:** On multi-company financial charts, explicitly state calendar-period equivalence in the header and x-axis (e.g., `実質同期間：2025年12月期 / 2026年1月期`).

@@ -47,6 +47,7 @@ from veraxi_ymmp.core.staging import (
     detect_sfx_for_cut,
     detect_slide_sfx,
     resolve_camera_shot,
+    resolve_scene_background,
 )
 from veraxi_ymmp.core.template import get_timeline
 from veraxi_ymmp.core.utils import normalize_japanese_typography
@@ -299,7 +300,10 @@ class TimelineIRBuilder:
         dynamic_audio_clips: List[DynamicAudioClip] = []
         clips_index: Optional[Dict[str, Dict[str, Any]]] = None
         active_bg: Optional[DynamicImageClip] = None
+        active_bg_resolved: Optional[Path] = None
+        explicit_bg_set: bool = False
         active_bgm: Optional[DynamicAudioClip] = None
+        current_bgm_name: Optional[str] = None
         prev_entry: Optional[Dict[str, Any]] = None
 
         sfx_suite: Dict[str, Path] = {}
@@ -353,34 +357,39 @@ class TimelineIRBuilder:
             if bgm_name in ("none", "stop") and active_bgm is not None:
                 active_bgm.length = max(1, current_frame - active_bgm.start_frame)
                 active_bgm = None
+                current_bgm_name = None
             elif bgm_name and bgm_name not in ("none", "stop", ""):
                 bgm_str = str(bgm_name)
-                bgm_path = Path(bgm_str)
-                if not bgm_path.exists():
-                    for cand_dir in (Path("assets/bgm"), audio_dir.parent, Path.cwd() / "assets/bgm"):
-                        if (cand_dir / bgm_str).exists():
-                            bgm_path = cand_dir / bgm_str
-                            break
-                if bgm_path.exists():
-                    if active_bgm is not None:
-                        active_bgm.length = max(1, current_frame - active_bgm.start_frame)
-                    bgm_vol = entry_dict.get("bgm_volume")
-                    vol = (
-                        float(bgm_vol) / 100.0
-                        if bgm_vol is not None
-                        else getattr(self.config, "bgm_volume", DEFAULT_BGM_DUCKING_VOLUME) / 100.0
-                    )
-                    active_bgm = DynamicAudioClip(
-                        audio_path=bgm_path,
-                        start_frame=current_frame,
-                        length=-1,  # Closed when next bgm cue or end-of-video is reached
-                        volume=vol,
-                    )
-                    dynamic_audio_clips.append(active_bgm)
+                if bgm_str == current_bgm_name and active_bgm is not None:
+                    pass
                 else:
-                    msg = f"BGM not found: {bgm_name}"
-                    logger.warning(msg)
-                    self.warnings.append(msg)
+                    current_bgm_name = bgm_str
+                    bgm_path = Path(bgm_str)
+                    if not bgm_path.exists():
+                        for cand_dir in (Path("assets/bgm"), audio_dir.parent, Path.cwd() / "assets/bgm"):
+                            if (cand_dir / bgm_str).exists():
+                                bgm_path = cand_dir / bgm_str
+                                break
+                    if bgm_path.exists():
+                        if active_bgm is not None:
+                            active_bgm.length = max(1, current_frame - active_bgm.start_frame)
+                        bgm_vol = entry_dict.get("bgm_volume")
+                        vol = (
+                            float(bgm_vol) / 100.0
+                            if bgm_vol is not None
+                            else getattr(self.config, "bgm_volume", DEFAULT_BGM_DUCKING_VOLUME) / 100.0
+                        )
+                        active_bgm = DynamicAudioClip(
+                            audio_path=bgm_path,
+                            start_frame=current_frame,
+                            length=-1,  # Closed when next bgm cue or end-of-video is reached
+                            volume=vol,
+                        )
+                        dynamic_audio_clips.append(active_bgm)
+                    else:
+                        msg = f"BGM not found: {bgm_name}"
+                        logger.warning(msg)
+                        self.warnings.append(msg)
 
             sfx_val = entry_dict.get("sfx")
             if sfx_val is not None and sfx_val != "none" and sfx_val != "":
@@ -483,23 +492,48 @@ class TimelineIRBuilder:
                     except Exception as e:
                         logger.warning(f"Could not read wav length for {audio_filename}: {e}")
 
+            next_entry: Optional[Dict[str, Any]] = (
+                cast(Dict[str, Any], script[idx + 1]) if idx + 1 < len(script) else None
+            )
             padding_sec = _calculate_cut_padding(
                 entry_dict,
                 prev_entry,
                 getattr(self.config, "inter_cut_padding_sec", DEFAULT_SPEECH_PADDING_SEC),
                 getattr(self.config, "punchline_pause_sec", DEFAULT_PUNCHLINE_PAUSE_SEC),
+                next_entry=next_entry,
             )
 
             if audio_path and audio_path.exists():
                 if audio_path not in audio_files:
                     audio_files.append(audio_path)
-                length = max(self.config.min_length_frames, int((actual_duration + padding_sec) * fps))
+                raw_frames = int((actual_duration + padding_sec) * fps)
+                if padding_sec <= 0.0:
+                    length = max(1, raw_frames)
+                else:
+                    length = max(self.config.min_length_frames, raw_frames)
             else:
                 length = self.calculate_placeholder_length(text)
 
             hatsuon = self.convert_hatsuon(
                 normalize_tts_text(tts_source, project_dir=audio_dir.parent)
             )
+
+            npc_raw = entry_dict.get("npc_image")
+            resolved_npc: Optional[str] = None
+            if npc_raw:
+                npc_str = str(npc_raw)
+                for cand in (
+                    Path(npc_str),
+                    audio_dir.parent / npc_str,
+                    Path("assets") / npc_str,
+                    Path("assets/irasutoya") / npc_str,
+                    Path("assets/props") / npc_str,
+                ):
+                    if cand.exists():
+                        resolved_npc = str(cand.resolve())
+                        break
+                if resolved_npc is None:
+                    resolved_npc = npc_str
 
             voice_clips.append(
                 VoiceClip(
@@ -519,6 +553,9 @@ class TimelineIRBuilder:
                         if entry_dict.get("chapter")
                         else (str(entry_dict["scene_tag"]).strip() if entry_dict.get("scene_tag") else None)
                     ),
+                    character_position=str(entry_dict.get("character_position", "center")),
+                    sfx=str(sfx_val) if sfx_val else None,
+                    npc_image=resolved_npc,
                 )
             )
 
@@ -535,7 +572,9 @@ class TimelineIRBuilder:
             )
             camera_shots.append(camera_shot)
 
-            has_tactile_sfx = getattr(self.config, "enable_tactile_sfx", False)
+            _vinfo = get_timeline(self.template_data).get("VideoInfo", {})
+            _is_vertical_tl = _vinfo.get("Height", 1080) > _vinfo.get("Width", 1920)
+            has_tactile_sfx = getattr(self.config, "enable_tactile_sfx", False) and not _is_vertical_tl
             if has_tactile_sfx:
                 dynamic_audio_clips.extend(
                     detect_sfx_for_cut(
@@ -627,6 +666,7 @@ class TimelineIRBuilder:
 
             bg_name = entry_dict.get("bg")
             if bg_name:
+                explicit_bg_set = True
                 bg_name_str = str(bg_name)
                 if active_bg:
                     active_bg.length = current_frame - active_bg.start_frame
@@ -642,6 +682,7 @@ class TimelineIRBuilder:
                     img_path = audio_dir.parent / "broll" / bg_name_str
 
                 if img_path.exists():
+                    active_bg_resolved = img_path.resolve()
                     active_bg = _create_dynamic_image_clip(
                         image_path=img_path,
                         start_frame=current_frame,
@@ -651,9 +692,29 @@ class TimelineIRBuilder:
                     dynamic_image_clips.append(active_bg)
                 else:
                     active_bg = None
+                    active_bg_resolved = None
                     msg = f"BG Image not found: {bg_name_str}"
                     logger.warning(msg)
                     self.warnings.append(msg)
+            elif not explicit_bg_set and not (
+                get_timeline(self.template_data).get("VideoInfo", {}).get("Height", 1080)
+                > get_timeline(self.template_data).get("VideoInfo", {}).get("Width", 1920)
+            ):
+                auto_bg_str = resolve_scene_background(entry_dict, idx, current_bgm_name)
+                auto_bg_path = Path(auto_bg_str)
+                if auto_bg_path.exists():
+                    resolved_auto = auto_bg_path.resolve()
+                    if active_bg_resolved != resolved_auto:
+                        if active_bg:
+                            active_bg.length = current_frame - active_bg.start_frame
+                        active_bg = _create_dynamic_image_clip(
+                            image_path=auto_bg_path,
+                            start_frame=current_frame,
+                            length=-1,
+                            is_background=True,
+                        )
+                        active_bg_resolved = resolved_auto
+                        dynamic_image_clips.append(active_bg)
 
             prev_entry = entry_dict
             current_frame += length

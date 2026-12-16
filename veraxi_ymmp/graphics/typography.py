@@ -76,7 +76,7 @@ def wrap_japanese(text: str, width: int = 20) -> str:
 
     chunks: List[str] = []
     for c in raw_chunks:
-        if chunks and (c in forbidden_starts or chunks[-1] in forbidden_ends):
+        if chunks and (c[0] in forbidden_starts or chunks[-1][-1] in forbidden_ends):
             chunks[-1] += c
         else:
             chunks.append(c)
@@ -130,6 +130,7 @@ CHAR_COLORS: Dict[str, Tuple[int, int, int, int]] = {
     "白上虎太郎": (234, 179, 8, 255),  # Amber Gold (#EAB308)
     "青山龍星": (20, 184, 166, 255),  # Deep Teal (#14B8A6)
     "冥鳴ひまり": (168, 85, 247, 255),  # Violet (#A855F7)
+    "剣崎雌雄": (99, 102, 241, 255),  # Indigo (#6366F1)
     "default": DEFAULT_CHAR_COLOR,
 }
 
@@ -284,8 +285,9 @@ def draw_rounded_speech_bubble(
     draw_text: bool = True,
     text_color: Tuple[int, int, int, int] = (24, 24, 27, 255),
     text_spacing: int = 12,
+    tail_direction: Optional[str] = None,
 ) -> Image.Image:
-    """Render a rounded speech bubble with drop shadow, border, and optional centered text."""
+    """Render a rounded speech bubble with drop shadow, border, optional comic tail, and centered text."""
     canvas_w, canvas_h = canvas_size
     img = Image.new("RGBA", (canvas_w, canvas_h), (0, 0, 0, 0))
 
@@ -294,39 +296,60 @@ def draw_rounded_speech_bubble(
     else:
         b_color = border_color  # type: ignore
 
+    bx0, by0 = geometry.box_x, geometry.box_y
+    bx1, by1 = bx0 + geometry.box_w, by0 + geometry.box_h
+    mid_y = (by0 + by1) * 0.5
+    tail_pts: Optional[List[Tuple[float, float]]] = None
+    if tail_direction == "left":
+        tx0 = max(2.0, bx0 - 34.0)
+        tail_pts = [(bx0 + 4.0, mid_y - 16.0), (tx0, mid_y + 10.0), (bx0 + 4.0, mid_y + 18.0)]
+    elif tail_direction == "right":
+        tx1 = min(float(canvas_w - 2), bx1 + 34.0)
+        tail_pts = [(bx1 - 4.0, mid_y - 16.0), (tx1, mid_y + 10.0), (bx1 - 4.0, mid_y + 18.0)]
+    elif tail_direction == "bottom_left":
+        ty1 = min(float(canvas_h - 2), by1 + 28.0)
+        tail_pts = [(bx0 + 64.0, by1 - 4.0), (bx0 + 36.0, ty1), (bx0 + 96.0, by1 - 4.0)]
+    elif tail_direction == "bottom_right":
+        ty1 = min(float(canvas_h - 2), by1 + 28.0)
+        tail_pts = [(bx1 - 96.0, by1 - 4.0), (bx1 - 36.0, ty1), (bx1 - 64.0, by1 - 4.0)]
+
     # 1. Soft drop shadow
     if len(shadow_color) == 4 and shadow_color[3] > 0 and shadow_blur >= 0:
         shadow = Image.new("RGBA", (canvas_w, canvas_h), (0, 0, 0, 0))
         s_draw = ImageDraw.Draw(shadow)
         sx, sy = shadow_offset
         s_draw.rounded_rectangle(
-            [
-                geometry.box_x + sx,
-                geometry.box_y + sy,
-                geometry.box_x + geometry.box_w + sx,
-                geometry.box_y + geometry.box_h + sy,
-            ],
+            [bx0 + sx, by0 + sy, bx1 + sx, by1 + sy],
             radius=corner_radius,
             fill=shadow_color,
         )
+        if tail_pts is not None:
+            s_draw.polygon([(px + sx, py + sy) for px, py in tail_pts], fill=shadow_color)
         if shadow_blur > 0:
             shadow = shadow.filter(ImageFilter.GaussianBlur(shadow_blur))
         img.alpha_composite(shadow)
 
-    # 2. Main rounded speech bubble
+    # 2. Main rounded speech bubble (+ optional directional tail)
     draw = ImageDraw.Draw(img)
     draw.rounded_rectangle(
-        [
-            geometry.box_x,
-            geometry.box_y,
-            geometry.box_x + geometry.box_w,
-            geometry.box_y + geometry.box_h,
-        ],
+        [bx0, by0, bx1, by1],
         radius=corner_radius,
         fill=fill_color,
         outline=b_color,
         width=border_width,
     )
+    if tail_pts is not None:
+        # Draw outer border triangle, then inner fill triangle so seam merges cleanly into bubble interior
+        draw.polygon(tail_pts, fill=fill_color)
+        draw.line([tail_pts[0], tail_pts[1], tail_pts[2]], fill=b_color, width=border_width, joint="curve")
+        # Cover the segment of the bubble border inside the tail base with fill_color
+        base_inset = 2.0
+        if tail_direction == "left":
+            draw.line([(bx0 + base_inset, mid_y - 12.0), (bx0 + base_inset, mid_y + 14.0)], fill=fill_color, width=border_width + 4)
+        elif tail_direction == "right":
+            draw.line([(bx1 - base_inset, mid_y - 12.0), (bx1 - base_inset, mid_y + 14.0)], fill=fill_color, width=border_width + 4)
+        elif tail_direction in ("bottom_left", "bottom_right"):
+            draw.line([(tail_pts[0][0] + 4.0, by1 - base_inset), (tail_pts[2][0] - 4.0, by1 - base_inset)], fill=fill_color, width=border_width + 4)
 
     # 3. Optional Centered Text
     if draw_text and geometry.wrapped_text:

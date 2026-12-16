@@ -17,23 +17,29 @@ from pathlib import Path
 from typing import Dict
 
 
-def generate_sub_bass_impact(out_path: Path, duration: float = 0.38, freq: float = 55.0, sample_rate: int = 48000) -> Path:
-    """Generate a clean, low-end 55Hz cinematic sub-thud with exponential decay."""
+def generate_sub_bass_impact(out_path: Path, duration: float = 0.28, freq: float = 85.0, sample_rate: int = 48000) -> Path:
+    """Generate a warm, muffled low-end drum thud (no harsh pure test tone)."""
     out_path = Path(out_path)
     out_path.parent.mkdir(parents=True, exist_ok=True)
     total_samples = int(duration * sample_rate)
     frames = bytearray()
 
+    seed = 9876543
+    lp = 0.0
     for i in range(total_samples):
         t = i / sample_rate
-        # Exponential volume envelope
-        env = math.exp(-t * 9.0)
-        # Gentle pitch drop from freq to freq*0.75
-        current_freq = freq * (1.0 - (t / duration) * 0.25)
-        sample = math.sin(2.0 * math.pi * current_freq * t) * env * 0.70
+        env = math.exp(-t * 13.0)
+        # Warm pitch drop from 85Hz down to ~42Hz
+        current_freq = freq * (0.5 + 0.5 * math.exp(-t * 28.0))
+        body = math.sin(2.0 * math.pi * current_freq * t) + 0.22 * math.sin(4.0 * math.pi * current_freq * t) * math.exp(-t * 25.0)
+        # Soft transient beater thump
+        seed = (seed * 1103515245 + 12345) & 0x7FFFFFFF
+        noise = (seed / 0x3FFFFFFF) - 1.0
+        lp = lp * 0.88 + noise * 0.12
+        attack = lp * math.exp(-t * 70.0) * 0.35
+        sample = (body * env * 0.50 + attack)
         clamped = max(-1.0, min(1.0, sample))
-        val = int(clamped * 32767.0)
-        frames.extend(struct.pack("<h", val))
+        frames.extend(struct.pack("<h", int(clamped * 32767.0)))
 
     with wave.open(str(out_path), "wb") as wav:
         wav.setnchannels(1)
@@ -44,34 +50,37 @@ def generate_sub_bass_impact(out_path: Path, duration: float = 0.38, freq: float
     return out_path
 
 
-def generate_subtle_whoosh(out_path: Path, duration: float = 0.28, sample_rate: int = 48000) -> Path:
-    """Generate a soft, airy transition whoosh (smooth noise/sine sweep)."""
+def generate_subtle_whoosh(out_path: Path, duration: float = 0.22, sample_rate: int = 48000) -> Path:
+    """Generate a soft, organic air/paper whoosh using filtered pink-ish noise (zero sine sweep)."""
     out_path = Path(out_path)
     out_path.parent.mkdir(parents=True, exist_ok=True)
     total_samples = int(duration * sample_rate)
     frames = bytearray()
 
-    # Deterministic pseudo-random sequence for noise
     seed = 1234567
+    lp1 = 0.0
+    lp2 = 0.0
+    hp = 0.0
+    prev_in = 0.0
 
     for i in range(total_samples):
         t = i / sample_rate
         norm_t = t / duration
-        # Smooth bell envelope (Hann curve)
+        # Smooth Hann bell envelope
         env = 0.5 * (1.0 - math.cos(2.0 * math.pi * norm_t))
 
-        # Sweep center tone
-        center_f = 120.0 + 380.0 * math.sin(math.pi * norm_t)
-        sine_comp = math.sin(2.0 * math.pi * center_f * t)
-
-        # Subtle noise texture
         seed = (seed * 1103515245 + 12345) & 0x7FFFFFFF
-        noise_comp = (seed / 0x3FFFFFFF) - 1.0
+        white = (seed / 0x3FFFFFFF) - 1.0
+        # Gentle high-pass to remove sub rumble, then two-stage low-pass for warm air rush
+        hp = 0.94 * (hp + white - prev_in)
+        prev_in = white
+        alpha = 0.05 + 0.14 * math.sin(math.pi * norm_t)
+        lp1 = lp1 + alpha * (hp - lp1)
+        lp2 = lp2 + alpha * (lp1 - lp2)
 
-        sample = (0.6 * sine_comp + 0.4 * noise_comp) * env * 0.35
+        sample = lp2 * env * 0.55
         clamped = max(-1.0, min(1.0, sample))
-        val = int(clamped * 32767.0)
-        frames.extend(struct.pack("<h", val))
+        frames.extend(struct.pack("<h", int(clamped * 32767.0)))
 
     with wave.open(str(out_path), "wb") as wav:
         wav.setnchannels(1)
@@ -82,8 +91,8 @@ def generate_subtle_whoosh(out_path: Path, duration: float = 0.28, sample_rate: 
     return out_path
 
 
-def generate_ui_snap(out_path: Path, duration: float = 0.04, sample_rate: int = 48000) -> Path:
-    """Generate a tactile 2ms micro-click / snap for punch-in camera transitions."""
+def generate_ui_snap(out_path: Path, duration: float = 0.045, sample_rate: int = 48000) -> Path:
+    """Generate a soft, warm wooden/bubble pop (no harsh 1400Hz electronic beep)."""
     out_path = Path(out_path)
     out_path.parent.mkdir(parents=True, exist_ok=True)
     total_samples = int(duration * sample_rate)
@@ -91,12 +100,12 @@ def generate_ui_snap(out_path: Path, duration: float = 0.04, sample_rate: int = 
 
     for i in range(total_samples):
         t = i / sample_rate
-        # Rapid 3ms decay
-        env = math.exp(-t * 220.0)
-        sample = math.sin(2.0 * math.pi * 1400.0 * t) * env * 0.45
+        env = math.exp(-t * 110.0)
+        # Soft downward pitch pop (420Hz -> 180Hz)
+        f = 180.0 + 240.0 * math.exp(-t * 140.0)
+        sample = math.sin(2.0 * math.pi * f * t) * env * 0.32
         clamped = max(-1.0, min(1.0, sample))
-        val = int(clamped * 32767.0)
-        frames.extend(struct.pack("<h", val))
+        frames.extend(struct.pack("<h", int(clamped * 32767.0)))
 
     with wave.open(str(out_path), "wb") as wav:
         wav.setnchannels(1)

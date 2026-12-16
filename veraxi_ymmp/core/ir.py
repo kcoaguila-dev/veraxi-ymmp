@@ -21,6 +21,9 @@ class VoiceClip(IRClip):
     subtitle_style: str
     audio_query: Optional[Dict[str, Any]] = None
     chapter: Optional[str] = None
+    character_position: str = "center"
+    sfx: Optional[str] = None
+    npc_image: Optional[str] = None
 
 @dataclass
 class CharacterClip(IRClip):
@@ -128,6 +131,7 @@ class TimelineIR:
     dynamic_video_clips: List[DynamicVideoClip] = field(default_factory=list)
     dynamic_audio_clips: List[DynamicAudioClip] = field(default_factory=list)
     camera_shots: List[CameraShotIR] = field(default_factory=list)
+    enable_manga_fx: bool = True
 
     # We still need to pass down the template data so the YMM4 renderer knows how to style things
     template_data: Dict[str, Any] = field(default_factory=dict)

@@ -77,7 +77,7 @@ def render_matrix_slide(
     table_y2 = table_y1 + head_h + (row_count * row_h)
 
     # Table Container Box
-    draw.rounded_rectangle([x1, table_y1, x2, table_y2], radius=16, fill=(20, 29, 47, 255), outline=COLOR_BORDER, width=2)
+    draw.rounded_rectangle([x1, table_y1, x2, table_y2], radius=16, fill=COLOR_SURFACE, outline=COLOR_BORDER, width=2)
     draw.rounded_rectangle([x1, table_y1, x1 + 10, table_y2], radius=4, fill=col)
 
     # Column Widths
@@ -223,7 +223,7 @@ def render_architecture_flow_slide(
         rcol = resolve_color(rdata.get("color", col))
 
         # Route container
-        draw.rounded_rectangle([x1, ry1, x2, ry2], radius=16, fill=(20, 29, 47, 255), outline=rcol, width=2)
+        draw.rounded_rectangle([x1, ry1, x2, ry2], radius=16, fill=COLOR_SURFACE, outline=rcol, width=2)
         draw.rounded_rectangle([x1, ry1, x1 + 10, ry2], radius=4, fill=rcol)
 
         # Route Header Tag (Left badge)
@@ -352,7 +352,7 @@ def render_domino_slide(
         scol = resolve_color(sdata.get("color", col))
 
         # Card Container
-        draw.rounded_rectangle([cur_x, c_y1, bx2, c_y2], radius=16, fill=(20, 29, 47, 255), outline=scol, width=2)
+        draw.rounded_rectangle([cur_x, c_y1, bx2, c_y2], radius=16, fill=COLOR_SURFACE, outline=scol, width=2)
         draw.rounded_rectangle([cur_x, c_y1, bx2, c_y1 + 10], radius=4, fill=scol)
 
         # Stage Number Pill

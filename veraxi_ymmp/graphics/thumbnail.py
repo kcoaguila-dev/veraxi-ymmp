@@ -92,6 +92,13 @@ class ThumbnailConfig:
     subject_caption: str = ""
     stat_callout: str = ""
     invert_brand_logo: bool = True
+    character_side: str = "right"
+    tint_rgb: Optional[Tuple[int, int, int]] = None
+    fallout_image_path: Optional[str] = None
+    left_label: str = ""
+    right_label: str = ""
+    left_bubble: str = ""
+    right_bubble: str = ""
 
     def to_dict(self) -> dict:
         return asdict(self)
@@ -391,13 +398,18 @@ def generate_thumbnail(config: ThumbnailConfig, out_path: Union[str, Path]) -> P
         except Exception as exc:
             logger.warning("HTML/Playwright thumbnail failed (%s); falling back to Pillow.", exc)
 
-    if config.layout in ("editorial_spotlight", "rival_fullbleed", "corporate_autopsy", "comic_split"):
-        from veraxi_ymmp.graphics.thumbnail_editorial import render_editorial_spotlight_layout, render_rival_fullbleed_layout
+    if config.layout in ("editorial_spotlight", "rival_fullbleed", "photo_fallout_split", "corporate_autopsy", "comic_split"):
+        from veraxi_ymmp.graphics.thumbnail_editorial import (
+            render_editorial_spotlight_layout,
+            render_photo_fallout_split_layout,
+            render_rival_fullbleed_layout,
+        )
         from veraxi_ymmp.graphics.thumbnail_rival import render_comic_split_layout, render_corporate_autopsy_layout
 
         font_path, font_index = find_best_font_path()
         renderers = {
             "rival_fullbleed": render_rival_fullbleed_layout,
+            "photo_fallout_split": render_photo_fallout_split_layout,
             "corporate_autopsy": render_corporate_autopsy_layout,
             "comic_split": render_comic_split_layout,
         }
@@ -790,15 +802,8 @@ def auto_extract_thumbnail_config(project_dir_or_script: Union[str, Path, list])
         )
 
     return ThumbnailConfig(
-        title_line1=title1,
-        title_line2=title2,
-        highlight_word=highlight,
-        sub_hook="",
-        badge="【完全解説】",
-        character=lead_char,
-        emotion=best_emotion,
-        theme="cyan",
-        bg_path=None,
+        title_line1=title1, title_line2=title2, highlight_word=highlight, sub_hook="",
+        badge="【完全解説】", character=lead_char, emotion=best_emotion, theme="cyan", bg_path=None,
     )
 
 
@@ -824,11 +829,9 @@ def generate_project_thumbnail(
     yt_meta = p_dir / "youtube_metadata.json"
     if yt_meta.exists():
         try:
-            meta = json.loads(yt_meta.read_text(encoding="utf-8-sig"))
-            yt_title = str(meta.get("title") or "").strip()
+            yt_title = str(json.loads(yt_meta.read_text(encoding="utf-8-sig")).get("title") or "").strip()
             if yt_title:
-                pairing = audit_thumbnail_title_pairing(final_cfg, yt_title)
-                for w_msg in pairing["warnings"]:
+                for w_msg in audit_thumbnail_title_pairing(final_cfg, yt_title)["warnings"]:
                     logger.warning(w_msg)
         except Exception:
             pass
@@ -860,9 +863,10 @@ def auto_extract_variant_configs(project_dir_or_script: Union[str, Path, list, T
     bd = base.to_dict()
     w_t2, w_hw = ("崩壊の罠！？", "崩壊の罠") if "崩壊" not in base.title_line2 else (base.title_line2, base.highlight_word)
     b_layout = "corporate_autopsy" if base.layout == "classic_split" else base.layout
-    cfg_a = ThumbnailConfig.from_dict({**bd, "theme": "gold", "emotion": "surprised", "mouth_open": True, "badge": base.badge or "【徹底解説】"})
-    cfg_b = ThumbnailConfig.from_dict({**bd, "layout": b_layout, "theme": "red", "emotion": "angry", "mouth_open": False, "badge": "【緊急警告】", "title_line2": w_t2, "highlight_word": w_hw, "sub_hook": ""})
-    return {"A": cfg_a, "B": cfg_b}
+    return {
+        "A": ThumbnailConfig.from_dict({**bd, "theme": "gold", "emotion": "surprised", "mouth_open": True, "badge": base.badge or "【徹底解説】"}),
+        "B": ThumbnailConfig.from_dict({**bd, "layout": b_layout, "theme": "red", "emotion": "angry", "mouth_open": False, "badge": "【緊急警告】", "title_line2": w_t2, "highlight_word": w_hw, "sub_hook": ""}),
+    }
 
 
 def generate_thumbnail_variants(
@@ -884,14 +888,13 @@ def generate_thumbnail_variants(
         v_path = out_dir / f"thumbnail_{vid.lower()}.png"
         generate_thumbnail(cfg, v_path)
         if not validate_thumbnail_file_size(v_path):
-            logger.warning("Thumbnail variant %s (%s) exceeds the 50MB YouTube desktop limit: %d bytes", vid, v_path, v_path.stat().st_size)
+            logger.warning("Thumbnail variant %s exceeds 50MB desktop limit: %d bytes", vid, v_path.stat().st_size)
         elif not validate_thumbnail_file_size(v_path, max_bytes=THUMBNAIL_MOBILE_MAX_BYTES):
-            logger.warning("Thumbnail variant %s (%s) exceeds the 2MB mobile-app limit (desktop limit 50MB): %d bytes", vid, v_path, v_path.stat().st_size)
+            logger.warning("Thumbnail variant %s exceeds 2MB mobile limit: %d bytes", vid, v_path.stat().st_size)
         results[vid] = v_path
     if "A" in results:
         p_dir = Path(project_dir_or_config).resolve() if isinstance(project_dir_or_config, (str, Path)) else None
-        targets = [out_dir / "thumbnail.png"] + ([p_dir / "thumbnail.png"] if p_dir and p_dir.is_dir() else [])
-        for target in targets:
+        for target in [out_dir / "thumbnail.png"] + ([p_dir / "thumbnail.png"] if p_dir and p_dir.is_dir() else []):
             if not target.exists():
                 shutil.copyfile(results["A"], target)
     return results

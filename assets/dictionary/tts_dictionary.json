@@ -201,5 +201,19 @@
     "accent_type": 0,
     "priority": 9,
     "word_type": "COMMON_NOUN"
+  },
+  {
+    "surface": "真逆",
+    "pronunciation": "マギャク",
+    "accent_type": 0,
+    "priority": 9,
+    "word_type": "COMMON_NOUN"
+  },
+  {
+    "surface": "まぎゃく",
+    "pronunciation": "マギャク",
+    "accent_type": 0,
+    "priority": 9,
+    "word_type": "COMMON_NOUN"
   }
 ]

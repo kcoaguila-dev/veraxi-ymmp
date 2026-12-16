@@ -168,6 +168,12 @@ def audit_script_numeric_density(
     if report.total_cuts == 0:
         return report, violations
 
+    numeric_indices = [
+        str(idx) for idx, entry in enumerate(dialogue_entries)
+        if extract_numbers(str(entry.get("text", "")))
+    ]
+    sample_idx = ", ".join(numeric_indices[:15]) + ("..." if len(numeric_indices) > 15 else "")
+
     if report.numeric_cut_ratio > SEVERE_NUMERIC_CUT_RATIO:
         violations.append({
             "rule_name": "NUMERIC_OVERLOAD",
@@ -175,7 +181,8 @@ def audit_script_numeric_density(
             "character": None,
             "message": (
                 f"{report.numeric_cut_ratio * 100:.1f}% of cuts ({report.cuts_with_numbers}/{report.total_cuts}) "
-                f"contain numbers ({report.total_numbers} total; target <= {MAX_HEALTHY_NUMERIC_CUT_RATIO * 100:.0f}%)."
+                f"contain numbers ({report.total_numbers} total; target <= {MAX_HEALTHY_NUMERIC_CUT_RATIO * 100:.0f}%). "
+                f"Offending cuts: [{sample_idx}]"
             ),
             "remedy": (
                 "Cut secondary line-item figures from spoken dialogue; keep 1 hero number per beat "
@@ -189,7 +196,8 @@ def audit_script_numeric_density(
             "character": None,
             "message": (
                 f"{report.numeric_cut_ratio * 100:.1f}% of cuts ({report.cuts_with_numbers}/{report.total_cuts}) "
-                f"contain numbers (recommended <= {MAX_HEALTHY_NUMERIC_CUT_RATIO * 100:.0f}%)."
+                f"contain numbers (recommended <= {MAX_HEALTHY_NUMERIC_CUT_RATIO * 100:.0f}%). "
+                f"Offending cuts: [{sample_idx}]"
             ),
             "remedy": "Replace secondary figures with analogies or reaction beats to reduce viewer cognitive load.",
         })

@@ -41,7 +41,7 @@ class VoicevoxClient:
 
     DEFAULT_TIMEOUT = 120
 
-    def __init__(self, base_url: str = "http://localhost:50021", timeout: int = DEFAULT_TIMEOUT):
+    def __init__(self, base_url: str = "http://127.0.0.1:50021", timeout: int = DEFAULT_TIMEOUT):
         """
         Initialize VOICEVOX client.
 
@@ -49,7 +49,7 @@ class VoicevoxClient:
             base_url: Base URL of the VOICEVOX Engine.
             timeout: Timeout in seconds for API requests.
         """
-        self.base_url = base_url.rstrip("/")
+        self.base_url = base_url.replace("://localhost:", "://127.0.0.1:").rstrip("/")
         self.timeout = timeout
         self._dictionary_synced = False
 
@@ -291,9 +291,10 @@ class VoicevoxClient:
                 audio_query["speedScale"] = float(speed_scale)
             if clamp_silence:
                 if "prePhonemeLength" in audio_query:
-                    audio_query["prePhonemeLength"] = min(float(audio_query["prePhonemeLength"]), 0.06)
+                    audio_query["prePhonemeLength"] = min(float(audio_query["prePhonemeLength"]), 0.01)
                 if "postPhonemeLength" in audio_query:
-                    audio_query["postPhonemeLength"] = min(float(audio_query["postPhonemeLength"]), 0.06)
+                    audio_query["postPhonemeLength"] = min(float(audio_query["postPhonemeLength"]), 0.01)
+                audio_query["pauseLengthScale"] = 0.75
         except requests.exceptions.RequestException as e:
             raise VoicevoxError(f"Failed to create audio_query: {e}")
 

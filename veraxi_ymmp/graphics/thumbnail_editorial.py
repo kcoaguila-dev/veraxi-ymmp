@@ -11,7 +11,7 @@ from __future__ import annotations
 
 from pathlib import Path
 from typing import Any, Optional, Tuple
-from PIL import Image, ImageDraw, ImageEnhance, ImageFilter, ImageFont
+from PIL import Image, ImageDraw, ImageEnhance, ImageFilter, ImageFont, ImageOps
 
 from veraxi_ymmp.core.logging import logger
 
@@ -521,7 +521,6 @@ def render_rival_fullbleed_layout(
        never collides with the character, with zero pill badges or small text.
     """
     from veraxi_ymmp.graphics.thumbnail import (
-        fit_font_to_width,
         resolve_character_face,
     )
     from veraxi_ymmp.graphics.thumbnail_composer import render_character_sticker
@@ -529,83 +528,248 @@ def render_rival_fullbleed_layout(
     w, h = config.width, config.height
     bg_str = getattr(config, "bg_path", None)
     if bg_str and Path(bg_str).exists():
-        canvas = Image.open(bg_str).convert("RGBA").resize((w, h), Image.Resampling.LANCZOS)
+        canvas = ImageOps.fit(
+            Image.open(bg_str).convert("RGBA"),
+            (w, h),
+            method=Image.Resampling.LANCZOS,
+            centering=(0.5, 0.28),
+        )
     else:
         canvas = create_editorial_backdrop(w, h, accent_rgb=(220, 38, 38), danger_rgb=(234, 179, 8))
 
-    # Bottom-left dark scrim so headline pops sharply without darkening the whole photo
+    tint_rgb = getattr(config, "tint_rgb", None)
+    if tint_rgb and isinstance(tint_rgb, (list, tuple)) and len(tint_rgb) >= 3:
+        tint_layer = Image.new("RGBA", (w, h), (int(tint_rgb[0]), int(tint_rgb[1]), int(tint_rgb[2]), 62))
+        canvas = Image.alpha_composite(canvas, tint_layer)
+
+    # Smooth bottom dark scrim so headline pops sharply without any visible seam
     scrim = Image.new("RGBA", (w, h), (0, 0, 0, 0))
     sdraw = ImageDraw.Draw(scrim)
-    scrim_top = int(h * 0.44)
+    scrim_top = int(h * 0.30)
     for row in range(scrim_top, h):
-        alpha = int(180 * ((row - scrim_top) / max(1, h - scrim_top)))
+        t = (row - scrim_top) / max(1, h - scrim_top)
+        alpha = int(205 * (t * t))
         sdraw.line([(0, row), (w, row)], fill=(5, 8, 16, alpha))
     canvas = Image.alpha_composite(canvas, scrim)
 
-    # Right-side expressive mascot with crisp sticker rim for separation from photo
+    # Expressive mascot with crisp sticker rim (left or right side)
     char_name = getattr(config, "character", "ずんだもん") or "ずんだもん"
     char_emo = getattr(config, "emotion", "surprised") or "surprised"
     char_mouth = getattr(config, "mouth_open", True)
+    char_side = (getattr(config, "character_side", "right") or "right").lower()
     char_path = resolve_character_face(char_name, char_emo, char_mouth)
-    char_left_x = w - 640
+
+    text_x = 65
+    headline_max_w = w - 725
 
     if char_path and char_path.exists():
         sticker = render_character_sticker(
             char_path,
             target_h=int(1280 * getattr(config, "character_scale", 1.0)),
             stroke_width=14,
-            flip=False,
+            flip=(char_side == "left"),
         )
         if sticker:
-            cx = w - sticker["width"] + 90
             cy = 45
-            canvas.paste(sticker["shadow"], (cx - 10, cy + 14), sticker["shadow"])
-            canvas.paste(sticker["rim"], (cx, cy), sticker["rim"])
-            canvas.paste(sticker["resized"], (cx, cy), sticker["resized"])
-            char_left_x = max(1060, cx + 40)
+            if char_side == "left":
+                cx = -70
+                canvas.paste(sticker["shadow"], (cx - 10, cy + 14), sticker["shadow"])
+                canvas.paste(sticker["rim"], (cx, cy), sticker["rim"])
+                canvas.paste(sticker["resized"], (cx, cy), sticker["resized"])
+                char_right_x = min(760, cx + sticker["width"] - 40)
+                text_x = max(560, char_right_x + 25)
+                headline_max_w = max(620, w - text_x - 65)
+            else:
+                cx = w - sticker["width"] + 90
+                canvas.paste(sticker["shadow"], (cx - 10, cy + 14), sticker["shadow"])
+                canvas.paste(sticker["rim"], (cx, cy), sticker["rim"])
+                canvas.paste(sticker["resized"], (cx, cy), sticker["resized"])
+                char_left_x = max(1060, cx + 40)
+                headline_max_w = max(620, char_left_x - 85)
 
-    headline_max_w = max(620, char_left_x - 85)
     t1 = (getattr(config, "title_line1", "") or "").strip()
     t2 = (getattr(config, "title_line2", "") or "").strip()
 
+    _draw_fullbleed_headlines(canvas, t1, t2, text_x, headline_max_w, font_path, font_index)
+    return canvas
+
+
+def _draw_fullbleed_headlines(
+    canvas: Image.Image, t1: str, t2: str, text_x: int, headline_max_w: int, font_path: Optional[str], font_index: int
+) -> None:
+    from veraxi_ymmp.graphics.thumbnail import fit_font_to_width
+
     if t1 and t2:
-        f1, s1 = fit_font_to_width(t1, 165, headline_max_w, font_path, font_index)
-        f2, s2 = fit_font_to_width(t2, 225, headline_max_w, font_path, font_index)
+        f1, s1 = fit_font_to_width(t1, 185, headline_max_w, font_path, font_index)
+        f2, s2 = fit_font_to_width(t2, 245, headline_max_w, font_path, font_index)
         draw_gradient_fukuro_text(
-            canvas,
-            (65, 530),
-            t1,
-            f1,
-            top_color=(255, 255, 255, 255),
-            bottom_color=(215, 228, 245, 255),
-            outer_rim_color=(220, 38, 38, 220),
-            stroke_w=max(14, int(s1 * 0.13)),
-            outer_rim_w=5,
+            canvas, (text_x, 495), t1, f1, top_color=(255, 255, 255, 255), bottom_color=(215, 228, 245, 255),
+            outer_rim_color=(220, 38, 38, 220), stroke_w=max(16, int(s1 * 0.13)), outer_rim_w=5,
         )
         draw_gradient_fukuro_text(
-            canvas,
-            (65, 730),
-            t2,
-            f2,
-            top_color=(255, 244, 100, 255),
-            bottom_color=(255, 138, 0, 255),
-            outer_rim_color=(255, 255, 255, 240),
-            stroke_w=max(16, int(s2 * 0.13)),
-            outer_rim_w=6,
+            canvas, (text_x, 705), t2, f2, top_color=(255, 244, 100, 255), bottom_color=(255, 138, 0, 255),
+            outer_rim_color=(255, 255, 255, 240), stroke_w=max(18, int(s2 * 0.13)), outer_rim_w=6,
         )
     elif t1 or t2:
         single = t1 or t2
         f, s = fit_font_to_width(single, 240, headline_max_w, font_path, font_index)
         draw_gradient_fukuro_text(
+            canvas, (text_x, 725), single, f, top_color=(255, 244, 100, 255), bottom_color=(255, 138, 0, 255),
+            outer_rim_color=(255, 255, 255, 240), stroke_w=max(18, int(s * 0.13)), outer_rim_w=6,
+        )
+
+
+def render_photo_fallout_split_layout(
+    config: Any,
+    font_path: Optional[str],
+    font_index: int,
+) -> Image.Image:
+    """
+    Renders the 'photo_fallout_split' layout modeled on 2.1M-view corporate fallout thumbnails:
+    - Top: Full-width high-impact red/white Fukuro title over subtle top gradient
+    - Left: Real bright storefront/product photo + yellow pill + happy corner Zundamon + speech bubble
+    - Right: Dark purple/crimson fallout aura + Irasutoya fallout graphic + sad corner Zundamon + bubble
+    - Center: Bold 3-chevron transition arrow (red -> orange -> yellow)
+    """
+    from veraxi_ymmp.graphics.thumbnail import fit_font_to_width
+
+    w, h = config.width, config.height
+    mid_x = w // 2
+    canvas = Image.new("RGBA", (w, h), (14, 10, 26, 255))
+
+    # Left half: bright real photo (crop slightly left to exclude edge street-sign clutter)
+    bg_str = getattr(config, "bg_path", None)
+    if bg_str and Path(bg_str).exists():
+        raw_left = Image.open(bg_str).convert("RGBA")
+        raw_left = raw_left.crop((0, 0, int(raw_left.width * 0.84), raw_left.height))
+        left_img = ImageOps.fit(
+            raw_left,
+            (mid_x, h),
+            method=Image.Resampling.LANCZOS,
+            centering=(0.35, 0.35),
+        )
+        canvas.paste(left_img, (0, 0))
+
+    # Right half: opaque dark purple/crimson fallout aura (alpha_composite to keep alpha=255)
+    right_bg = Image.new("RGBA", (w - mid_x, h), (22, 6, 36, 255))
+    right_aura = Image.new("RGBA", (w - mid_x, h), (0, 0, 0, 0))
+    rdraw = ImageDraw.Draw(right_aura)
+    for r, alpha, col in [
+        (520, 95, (126, 34, 206)),
+        (360, 110, (185, 28, 28)),
+        (210, 85, (220, 38, 38)),
+    ]:
+        rdraw.ellipse([(w - mid_x) // 2 - r, h // 2 - r + 40, (w - mid_x) // 2 + r, h // 2 + r + 40], fill=col + (alpha,))
+    right_aura = right_aura.filter(ImageFilter.GaussianBlur(55))
+    right_bg = Image.alpha_composite(right_bg, right_aura)
+    canvas.paste(right_bg, (mid_x, 0))
+
+    # Optional fallout illustration on right half
+    fallout_str = getattr(config, "fallout_image_path", None)
+    if fallout_str and Path(fallout_str).exists():
+        with Image.open(fallout_str) as fraw:
+            fimg = fraw.convert("RGBA")
+            scale = min(640 / max(1, fimg.width), 500 / max(1, fimg.height))
+            fimg = fimg.resize((max(1, int(fimg.width * scale)), max(1, int(fimg.height * scale))), Image.Resampling.LANCZOS)
+            fx = mid_x + (w - mid_x - fimg.width) // 2
+            fy = int(h * 0.27)
+            canvas.paste(fimg, (fx, fy), fimg)
+
+    # Top dark scrim so top headline pops cleanly across both halves
+    top_scrim = Image.new("RGBA", (w, 260), (0, 0, 0, 0))
+    tdraw = ImageDraw.Draw(top_scrim)
+    for row in range(260):
+        t = 1.0 - (row / 260.0)
+        tdraw.line([(0, row), (w, row)], fill=(5, 7, 15, int(215 * (t ** 0.7))))
+    canvas.alpha_composite(top_scrim, (0, 0))
+
+    draw = ImageDraw.Draw(canvas)
+    # Center divider line
+    draw.line([(mid_x, 220), (mid_x, h)], fill=(15, 23, 42, 230), width=8)
+
+    # Top full-width title
+    t1 = (getattr(config, "title_line1", "") or "").strip()
+    t2 = (getattr(config, "title_line2", "") or "").strip()
+    headline = f"{t1} {t2}".strip() if (t1 and t2) else (t1 or t2)
+    if headline:
+        fh, sh = fit_font_to_width(headline, 165, w - 120, font_path, font_index)
+        hb = fh.getbbox(headline)
+        hw = int(hb[2] - hb[0])
+        hx = max(60, (w - hw) // 2 - int(hb[0]))
+        draw_gradient_fukuro_text(
             canvas,
-            (65, 725),
-            single,
-            f,
-            top_color=(255, 244, 100, 255),
-            bottom_color=(255, 138, 0, 255),
-            outer_rim_color=(255, 255, 255, 240),
-            stroke_w=max(18, int(s * 0.13)),
+            (hx, 30),
+            headline,
+            fh,
+            top_color=(255, 85, 85, 255),
+            bottom_color=(200, 15, 25, 255),
+            outer_rim_color=(255, 255, 255, 245),
+            stroke_w=max(14, int(sh * 0.13)),
             outer_rim_w=6,
         )
 
-    return canvas
+    # Yellow comparison pills below headline (mobile-readable 68px)
+    def _draw_pill(px: int, py: int, text: str, align_right: bool = False) -> None:
+        if not text:
+            return
+        fp, _ = fit_font_to_width(text, 68, mid_x - 80, font_path, font_index)
+        pb = fp.getbbox(text)
+        pw = int(pb[2] - pb[0] + 48)
+        ph = int(pb[3] - pb[1] + 32)
+        x0 = (px - pw) if align_right else px
+        draw.rounded_rectangle([x0 + 4, py + 6, x0 + pw + 4, py + ph + 6], radius=14, fill=(0, 0, 0, 180))
+        draw.rounded_rectangle([x0, py, x0 + pw, py + ph], radius=14, fill=(250, 204, 21, 255), outline=(15, 23, 42, 255), width=5)
+        draw.text((x0 + 24 - pb[0], py + 16 - pb[1]), text, font=fp, fill=(15, 23, 42, 255))
+
+    _draw_pill(40, 228, getattr(config, "left_label", "") or "")
+    _draw_pill(w - 40, 228, getattr(config, "right_label", "") or "", align_right=True)
+
+    _draw_fallout_chevrons_and_chars(canvas, draw, config, w, h, mid_x, font_path, font_index)
+    return canvas.convert("RGB").convert("RGBA")
+
+
+def _draw_fallout_chevrons_and_chars(
+    canvas: Image.Image, draw: ImageDraw.ImageDraw, config: Any,
+    w: int, h: int, mid_x: int, font_path: Optional[str], font_index: int,
+) -> None:
+    from veraxi_ymmp.graphics.thumbnail import fit_font_to_width, resolve_character_face
+    from veraxi_ymmp.graphics.thumbnail_composer import render_character_sticker
+
+    chev_colors = [(239, 68, 68, 255), (249, 115, 22, 255), (250, 204, 21, 255)]
+    cy = int(h * 0.56)
+    for idx, c_col in enumerate(chev_colors):
+        cx = mid_x - 95 + idx * 65
+        pts = [(cx, cy - 68), (cx + 42, cy - 68), (cx + 82, cy), (cx + 42, cy + 68), (cx, cy + 68), (cx + 40, cy)]
+        draw.polygon(pts, fill=c_col, outline=(10, 12, 18, 255))
+
+    char_name = getattr(config, "character", "ずんだもん") or "ずんだもん"
+    left_char = resolve_character_face(char_name, "happy", True)
+    right_char = resolve_character_face(char_name, "sad", True)
+    if left_char and left_char.exists():
+        st_l = render_character_sticker(left_char, target_h=560, stroke_width=12, flip=True)
+        if st_l:
+            canvas.paste(st_l["rim"], (-30, h - 370), st_l["rim"])
+            canvas.paste(st_l["resized"], (-30, h - 370), st_l["resized"])
+    if right_char and right_char.exists():
+        st_r = render_character_sticker(right_char, target_h=560, stroke_width=12, flip=False)
+        if st_r:
+            rx = w - st_r["width"] + 30
+            canvas.paste(st_r["rim"], (rx, h - 370), st_r["rim"])
+            canvas.paste(st_r["resized"], (rx, h - 370), st_r["resized"])
+
+    def _draw_bubble(bx: int, by: int, max_w: int, text: str, border_col: Tuple[int, int, int, int]) -> None:
+        if not text:
+            return
+        fb, _ = fit_font_to_width(text, 64, max_w - 48, font_path, font_index)
+        bb = fb.getbbox(text)
+        bw, bh = int(bb[2] - bb[0] + 48), int(bb[3] - bb[1] + 36)
+        draw.rounded_rectangle([bx + 4, by + 6, bx + bw + 4, by + bh + 6], radius=24, fill=(0, 0, 0, 165))
+        draw.rounded_rectangle([bx, by, bx + bw, by + bh], radius=24, fill=(255, 255, 255, 250), outline=border_col, width=7)
+        draw.text((bx + 24 - bb[0], by + 18 - bb[1]), text, font=fb, fill=(15, 23, 42, 255))
+
+    _draw_bubble(245, h - 165, 650, getattr(config, "left_bubble", "") or "", (34, 197, 94, 255))
+    rb_text = getattr(config, "right_bubble", "") or ""
+    if rb_text:
+        fb_r, _ = fit_font_to_width(rb_text, 64, 650 - 48, font_path, font_index)
+        rbb = fb_r.getbbox(rb_text)
+        _draw_bubble(w - 245 - int(rbb[2] - rbb[0] + 48), h - 165, 650, rb_text, (220, 38, 38, 255))

@@ -28,7 +28,7 @@ Emotion = Literal[
 Motion = Literal["none", "jump", "nod"]
 CharacterPosition = Literal["left", "center", "right"]
 SubtitlePosition = Literal["top_center", "center", "bottom_center"]
-SubtitleStyle = Literal["default", "outlined"]
+SubtitleStyle = Literal["default", "outlined", "bubble"]
 
 VALID_EMOTIONS = {
     "normal",
@@ -48,7 +48,7 @@ VALID_EMOTIONS = {
 VALID_MOTIONS = {"none", "jump", "nod"}
 VALID_CHARACTER_POSITIONS = {"left", "center", "right"}
 VALID_SUBTITLE_POSITIONS = {"top_center", "center", "bottom_center"}
-VALID_SUBTITLE_STYLES = {"default", "outlined"}
+VALID_SUBTITLE_STYLES = {"default", "outlined", "bubble"}
 
 
 class WriterScriptEntry(TypedDict):
@@ -72,6 +72,7 @@ class DirectorScriptEntry(TypedDict):
     subtitle_position: SubtitlePosition
     subtitle_style: SubtitleStyle
     clip_id: NotRequired[Optional[str]]
+    npc_image: NotRequired[Optional[str]]
 
 
 def validate_writer_script(data: Any) -> List[WriterScriptEntry]:
@@ -113,7 +114,7 @@ def validate_director_script(data: Any) -> List[DirectorScriptEntry]:
     valid_emotions = VALID_EMOTIONS
     valid_motions = VALID_MOTIONS
     required_keys = {"character", "text", "emotion", "motion", "bgm", "sfx", "image"}
-    optional_keys = {"character_position", "subtitle_position", "subtitle_style", "bg", "clip_id", "chapter", "scene_tag"}
+    optional_keys = {"character_position", "subtitle_position", "subtitle_style", "bg", "clip_id", "npc_image", "chapter", "scene_tag"}
     expected_keys = required_keys | optional_keys
     valid_character_positions = VALID_CHARACTER_POSITIONS
     valid_subtitle_positions = VALID_SUBTITLE_POSITIONS
@@ -185,6 +186,9 @@ def validate_director_script(data: Any) -> List[DirectorScriptEntry]:
         clip_id = entry.get("clip_id")
         if clip_id is not None and (not isinstance(clip_id, str) or not clip_id.strip()):
             raise ValueError(f"Entry {idx} 'clip_id' must be null or a non-empty string")
+        npc_image = entry.get("npc_image")
+        if npc_image is not None and (not isinstance(npc_image, str) or not npc_image.strip()):
+            raise ValueError(f"Entry {idx} 'npc_image' must be null or a non-empty string")
 
         validated_entry: DirectorScriptEntry = {
             "character": char,
@@ -200,6 +204,8 @@ def validate_director_script(data: Any) -> List[DirectorScriptEntry]:
         }
         if clip_id is not None:
             validated_entry["clip_id"] = clip_id
+        if npc_image is not None:
+            validated_entry["npc_image"] = npc_image
         validated.append(validated_entry)
 
     return validated
@@ -268,6 +274,9 @@ def validate_production_script(data: Any) -> List[Dict[str, Any]]:
         clip_id = entry.get("clip_id", None)
         if clip_id is not None and (not isinstance(clip_id, str) or not clip_id.strip()):
             raise ValueError(f"Entry {idx} 'clip_id' must be null or a non-empty string")
+        npc_image = entry.get("npc_image", None)
+        if npc_image is not None and (not isinstance(npc_image, str) or not npc_image.strip()):
+            raise ValueError(f"Entry {idx} 'npc_image' must be null or a non-empty string")
         if (
             not isinstance(character_position, str)
             or character_position not in VALID_CHARACTER_POSITIONS

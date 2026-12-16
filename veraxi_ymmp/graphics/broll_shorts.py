@@ -153,104 +153,94 @@ def render_vertical_hook_banner(
     image_path: Union[str, Path, None] = None,
     theme_color: Tuple[int, int, int] = ACCENT_RED,
 ) -> None:
-    """Render a full-bleed 1080x1920 0-3s Shorts hook frame matching viral rival layout:
-    split top/bottom real photos + dead-center black box with giant bold red 4-line text.
+    """Render a full-bleed 1080x1920 0-2s Shorts hook frame:
+    100% sharp full-bleed background photo + thin translucent scrim behind text + 2-color bold hook type.
     """
-    from PIL import ImageEnhance, ImageFilter
+    from PIL import ImageEnhance
 
     W, H = 1080, 1920
-    top_h = 560
-    box_top = 560
-    box_bottom = 1260
-    bot_h = H - box_bottom
-
     canvas = Image.new("RGBA", (W, H), (15, 23, 42, 255))
     if image_path:
         src_p = Path(image_path)
         if src_p.exists():
             try:
                 src = Image.open(src_p).convert("RGBA")
-
-                # Top panel: crisp, high-contrast real photo
-                scale_top = max(W / src.width, top_h / src.height)
-                tw, th = int(src.width * scale_top + 0.5), int(src.height * scale_top + 0.5)
-                top_img = src.resize((tw, th), Image.Resampling.LANCZOS)
-                tl = max(0, (tw - W) // 2)
-                tt = max(0, (th - top_h) // 2)
-                top_crop = top_img.crop((tl, tt, tl + W, tt + top_h))
-                canvas.paste(top_crop, (0, 0))
-
-                # Bottom panel: slightly zoomed, blurred & darkened photo for legibility behind subtitle bubble
-                scale_bot = max(W / src.width, bot_h / src.height) * 1.25
-                bw, bh = int(src.width * scale_bot + 0.5), int(src.height * scale_bot + 0.5)
-                bot_img = src.resize((bw, bh), Image.Resampling.LANCZOS)
-                bl = max(0, (bw - W) // 2)
-                bt = max(0, bh - bot_h)
-                bot_crop = bot_img.crop((bl, bt, bl + W, bt + bot_h))
-                bot_crop = bot_crop.filter(ImageFilter.GaussianBlur(radius=10))
-                bot_crop = ImageEnhance.Brightness(bot_crop).enhance(0.55)
-                canvas.paste(bot_crop, (0, box_bottom))
+                scale = max(W / src.width, H / src.height)
+                nw, nh = int(src.width * scale + 0.5), int(src.height * scale + 0.5)
+                resized = src.resize((nw, nh), Image.Resampling.LANCZOS)
+                left = max(0, (nw - W) // 2)
+                top = max(0, (nh - H) // 2)
+                canvas = resized.crop((left, top, left + W, top + H))
+                canvas = ImageEnhance.Contrast(canvas).enhance(1.06)
             except Exception as exc:
                 logger.warning("Failed to load hook background %s: %s", src_p, exc)
 
-    # Subtle top gradient for mobile status-bar contrast
+    # Subtle top & bottom gradients for mobile status-bar and subtitle legibility
     scrim = Image.new("RGBA", (W, H), (0, 0, 0, 0))
     sdraw = ImageDraw.Draw(scrim)
-    for y in range(0, 180):
-        alpha = int(140 * (1.0 - y / 180.0))
+    for y in range(0, 200):
+        alpha = int(135 * (1.0 - y / 200.0))
+        sdraw.line([(0, y), (W, y)], fill=(0, 0, 0, alpha))
+    for y in range(H - 380, H):
+        alpha = int(145 * ((y - (H - 380)) / 380.0))
         sdraw.line([(0, y), (W, y)], fill=(0, 0, 0, alpha))
     canvas = Image.alpha_composite(canvas, scrim)
-
-    # Dead-center solid black hook banner box with smooth feathered top/bottom edges
-    feather = 75
-    band = Image.new("RGBA", (W, H), (0, 0, 0, 0))
-    bdraw = ImageDraw.Draw(band)
-    bdraw.rectangle([0, box_top, W, box_bottom], fill=(0, 0, 0, 255))
-    for i in range(feather):
-        alpha = int(255 * ((i + 1) / float(feather + 1)) ** 1.4)
-        bdraw.line([(0, box_top - feather + i), (W, box_top - feather + i)], fill=(0, 0, 0, alpha))
-        bdraw.line([(0, box_bottom + feather - 1 - i), (W, box_bottom + feather - 1 - i)], fill=(0, 0, 0, alpha))
-    canvas = Image.alpha_composite(canvas, band)
-    draw = ImageDraw.Draw(canvas)
 
     raw_txt = (hook_text or "").strip()
     if raw_txt:
         if "\n" in raw_txt:
             lines = [ln.strip() for ln in raw_txt.splitlines() if ln.strip()]
         else:
-            # Auto-wrap compactly into up to 4 punchy lines for single-string callers
             lines = [raw_txt[i : i + 7] for i in range(0, len(raw_txt), 7)][:4]
-
         lines = lines[:4]
         n = len(lines)
-        box_h = box_bottom - box_top
-        base_sz = 132 if n <= 3 else 118
-        min_sz = 64
-        # Fit all lines so the widest line fits inside 980px
-        chosen_sz = base_sz
-        while chosen_sz > min_sz:
+
+        draw_probe = ImageDraw.Draw(canvas)
+        chosen_sz = 122 if n <= 3 else 104
+        while chosen_sz > 62:
             f_test = _load_broll_font(chosen_sz, bold=True)
-            if all(draw.textlength(ln, font=f_test) <= 980.0 for ln in lines):
+            if all(draw_probe.textlength(ln, font=f_test) <= 960.0 for ln in lines):
                 break
             chosen_sz -= 4
         f_hook = _load_broll_font(chosen_sz, bold=True)
 
-        fill_col = (255, 42, 42, 255) if theme_color in (ACCENT_AMBER, ACCENT_RED) else (255, 255, 255, 255)
-        line_h = int(chosen_sz * 1.24)
+        line_h = int(chosen_sz * 1.26)
         total_txt_h = line_h * n
-        start_y = box_top + (box_h - total_txt_h) // 2 + line_h // 2
+        center_y = 760
+        band_pad = 54
+        band_top = max(200, center_y - total_txt_h // 2 - band_pad)
+        band_bottom = min(H - 420, center_y + total_txt_h // 2 + band_pad)
+
+        # Thin translucent feathered scrim behind text only (photo stays sharp & visible)
+        feather = 64
+        max_scrim_alpha = 160
+        band = Image.new("RGBA", (W, H), (0, 0, 0, 0))
+        bdraw = ImageDraw.Draw(band)
+        bdraw.rectangle([0, band_top, W, band_bottom], fill=(0, 0, 0, max_scrim_alpha))
+        for i in range(feather):
+            alpha = int(max_scrim_alpha * ((i + 1) / float(feather + 1)) ** 1.3)
+            bdraw.line([(0, band_top - feather + i), (W, band_top - feather + i)], fill=(0, 0, 0, alpha))
+            bdraw.line([(0, band_bottom + feather - 1 - i), (W, band_bottom + feather - 1 - i)], fill=(0, 0, 0, alpha))
+        canvas = Image.alpha_composite(canvas, band)
+        draw = ImageDraw.Draw(canvas)
+
+        yellow = (255, 224, 32, 255)
+        white = (255, 255, 255, 255)
+        accent = yellow if theme_color in (ACCENT_AMBER, ACCENT_RED, ACCENT_BLUE) else white
+        start_y = center_y - total_txt_h // 2 + line_h // 2
 
         for idx, ln in enumerate(lines):
             cy = start_y + idx * line_h
-            # Crisp white outer halo + bold red fill for maximum mobile contrast
+            fill_col = accent if (n == 1 or idx % 2 == 1) else white
+            draw.text((544, cy + 6), ln, font=f_hook, fill=(0, 0, 0, 175), anchor="mm")
             draw.text(
                 (540, cy),
                 ln,
                 font=f_hook,
                 fill=fill_col,
                 anchor="mm",
-                stroke_width=4,
-                stroke_fill=(255, 255, 255, 230),
+                stroke_width=10,
+                stroke_fill=(0, 0, 0, 255),
             )
 
     out_path = Path(out_path)

@@ -18,30 +18,30 @@ from typing import Any, Dict, List, Optional, Tuple, Union
 from PIL import Image, ImageDraw
 
 from veraxi_ymmp.core.logging import logger
+from veraxi_ymmp.graphics.broll_cards import render_clash_slide  # noqa: F401
 from veraxi_ymmp.graphics.broll_shorts import (
     _fit_font,
     _load_broll_font,
-    render_vertical_clash_banner,
     dispatch_vertical_special_slide,
     render_vertical_metric_banner,
 )
 
-# Pro Dark Palette
-COLOR_CANVAS = (15, 23, 42, 255)          # Slate 900
-COLOR_CANVAS_FLOAT = (15, 23, 42, 246)    # Floating Mobile Board Slate 900
-COLOR_SURFACE = (30, 41, 59, 255)         # Slate 800
-COLOR_SURFACE_ALT = (24, 33, 47, 255)     # Darker Slate
-COLOR_BORDER = (51, 65, 85, 255)          # Slate 700
-COLOR_TEXT_PRIMARY = (248, 250, 252, 255)  # Slate 50
-COLOR_TEXT_SECONDARY = (148, 163, 184, 255)  # Slate 400
-COLOR_TEXT_MUTED = (100, 116, 139, 255)   # Slate 500
+# Rival Light Whiteboard Palette (Clean Japanese TV/Whiteboard style)
+COLOR_CANVAS = (255, 253, 248, 250)      # Warm Whiteboard Cream
+COLOR_CANVAS_FLOAT = (255, 253, 248, 248)
+COLOR_SURFACE = (255, 255, 255, 255)     # Crisp White Card
+COLOR_SURFACE_ALT = (241, 245, 249, 255) # Soft Slate 100
+COLOR_BORDER = (203, 213, 225, 255)      # Clean Slate 300
+COLOR_TEXT_PRIMARY = (15, 23, 42, 255)   # Deep Ink Slate 900
+COLOR_TEXT_SECONDARY = (71, 85, 105, 255)  # Slate 600
+COLOR_TEXT_MUTED = (100, 116, 139, 255)  # Slate 500
 
-# High-Visibility Accents for Dark Mode
-ACCENT_BLUE = (56, 189, 248)    # Sky 400
-ACCENT_GREEN = (52, 211, 153)   # Emerald 400
-ACCENT_AMBER = (251, 191, 36)   # Amber 400
-ACCENT_RED = (248, 113, 113)    # Red 400
-ACCENT_VIOLET = (167, 139, 250)  # Violet 400
+# High-Contrast Accents for Light Whiteboard
+ACCENT_BLUE = (29, 78, 216)     # Blue 700
+ACCENT_GREEN = (5, 150, 105)    # Emerald 600
+ACCENT_AMBER = (217, 119, 6)    # Amber 600
+ACCENT_RED = (220, 38, 38)      # Red 600
+ACCENT_VIOLET = (109, 40, 217)  # Violet 700
 
 # 9:16 Mobile Vertical B-Roll Card Dimensions
 VERTICAL_BROLL_WIDTH = 1080
@@ -67,8 +67,8 @@ def create_slide_base(
     step_tag: str = "",
     category_tag: str = "",
     theme_color: Tuple[int, int, int] = ACCENT_BLUE,
-    width: int = 1920,
-    height: int = 1080,
+    width: int = 1400,
+    height: int = 720,
     is_vertical: bool = False,
 ) -> Tuple[Image.Image, ImageDraw.ImageDraw, dict]:
     """
@@ -95,11 +95,11 @@ def create_slide_base(
         header_cy = 80.0
         max_title_x = 1004.0
     else:
-        img = Image.new("RGBA", (width, height), COLOR_CANVAS)
+        img = Image.new("RGBA", (width, height), (0, 0, 0, 0))
         draw = ImageDraw.Draw(img)
-        # Subtle horizontal ledger lines for financial / broadcast depth (Y: 60..780)
-        for gy in range(60, 780, 56):
-            draw.line([(50, gy), (1340, gy)], fill=(22, 32, 50, 255), width=1)
+        draw.rounded_rectangle([8, 8, width - 8, height - 8], radius=24, fill=COLOR_CANVAS, outline=(30, 41, 59, 255), width=4)
+        for gy in range(60, 700, 56):
+            draw.line([(50, gy), (1350, gy)], fill=(226, 232, 240, 255), width=1)
         header_bbox = [60, 24, 1340, 116]
         accent_bbox = [60, 24, 76, 116]
         cur_x = 96.0
@@ -186,126 +186,74 @@ def _is_actual_vs_comparison(title: str, hero_metric: str, show_vs: Optional[boo
     return bool(re.search(r"(?:\bvs\b|対)", f"{title} {hero_metric}", re.IGNORECASE))
 
 
-def render_clash_slide(
-    out_path: Union[str, Path],
-    title: str,
-    step_tag: str,
-    hero_metric: str,
-    left_entity: Union[Tuple[str, str, Any], Dict[str, Any], str],
-    right_entity: Union[Tuple[str, str, Any], Dict[str, Any], str],
-    impact_tag: str = "リスク",
-    impact_text: str = "",
-    theme_color: Tuple[int, int, int] = ACCENT_AMBER,
-    is_vertical: bool = False,
-    show_vs: Optional[bool] = None,
-) -> None:
-    """
-    Renders a High-Contrast Dual Combatant Clash Board (Broadcast Studio Tier).
-    Replaces generic nested card boxes with dynamic battle podiums & VS contrast.
-    """
-    def _parse_entity(e: Any, def_col: Tuple[int, int, int]) -> Tuple[str, str, str, Tuple[int, int, int]]:
-        if isinstance(e, dict):
-            return (
-                str(e.get("name") or e.get("title") or ""),
-                str(e.get("metric") or e.get("value") or ""),
-                str(e.get("sub") or e.get("note") or ""),
-                resolve_color(e.get("color") or def_col),
-            )
-        if isinstance(e, (list, tuple)):
-            n = str(e[0]) if len(e) > 0 else ""
-            m = str(e[1]) if len(e) > 1 else ""
-            s = str(e[2]) if len(e) > 2 and isinstance(e[2], str) else ""
-            c = resolve_color(e[-1]) if len(e) >= 3 and not isinstance(e[-1], str) else def_col
-            return (n, m, s, c)
-        s_val = str(e).strip()
-        m_match = re.search(r"^(.+?)([\d,\.]+[億万千兆]?ドル?.*)$", s_val)
-        if m_match:
-            return (m_match.group(1).strip(), m_match.group(2).strip(), "", def_col)
-        return (s_val, "", "", def_col)
-
-    l_name, l_metric, l_sub, l_col = _parse_entity(left_entity, ACCENT_AMBER)
-    r_name, r_metric, r_sub, r_col = _parse_entity(right_entity, ACCENT_BLUE)
-
-    if is_vertical:
-        render_vertical_clash_banner(
-            out_path=out_path,
-            title=title,
-            step_tag=step_tag,
-            hero_metric=hero_metric,
-            left_parsed=(l_name, l_metric, l_sub, l_col),
-            right_parsed=(r_name, r_metric, r_sub, r_col),
-            theme_color=theme_color,
-        )
-        return
-
-    check_cognitive_load(
-        title,
-        [title, step_tag, hero_metric, l_name, l_metric, l_sub, r_name, r_metric, r_sub, impact_tag, impact_text],
-        max_chars=MAX_SLIDE_CHARS + 25,
-        max_elements=12,
-    )
-
-    img, draw, fonts = create_slide_base(title, step_tag=step_tag, theme_color=theme_color, is_vertical=is_vertical)
-    x1, x2 = (56, 1024) if is_vertical else (70, 1340)
-
-    # 1. Hero Total Line (Gracefully centered between top bar and clash podiums)
-    if hero_metric:
-        h_y = 182 if not is_vertical else 166
-        f_hero = _fit_font(draw, hero_metric, fonts["hero"], max_width=float(x2 - x1), base_size=52 if not is_vertical else 40, min_size=32)
-        draw.text((x1, h_y), hero_metric, font=f_hero, fill=theme_color, anchor="lm")
-
-    # 2. Split Clash Podiums
-    mid_y1 = 250 if not is_vertical else 210
-    mid_y2 = 520 if not is_vertical else 500
-    split_gap = 90 if not is_vertical else 40
-    box_w = (x2 - x1 - split_gap) // 2
-    left_x1, left_x2 = x1, x1 + box_w
-    right_x1, right_x2 = left_x2 + split_gap, x2
-
-    clash_boxes: list[tuple[int, int, str, Optional[str], Optional[str], tuple[int, ...]]] = [
-        (left_x1, left_x2, l_name, l_metric, l_sub, l_col),
-        (right_x1, right_x2, r_name, r_metric, r_sub, r_col),
-    ]
-    for cx1, cx2, cname, cmetric, csub, ccol in clash_boxes:
-        draw.rounded_rectangle([cx1, mid_y1, cx2, mid_y2], radius=16, fill=(20, 29, 47, 255), outline=ccol, width=2)
-        draw.rounded_rectangle([cx1, mid_y1, cx2, mid_y1 + 8], radius=4, fill=ccol)
-        inner_w = float(cx2 - cx1 - 48)
-
-        fn_name = _fit_font(draw, cname, fonts["card_title"], max_width=inner_w, base_size=30, min_size=24)
-        draw.text((cx1 + 24, mid_y1 + 42), cname, font=fn_name, fill=ccol, anchor="lm")
-
-        metric_txt = cmetric or cname
-        fn_metric = _fit_font(draw, metric_txt, fonts["hero"], max_width=inner_w, base_size=56, min_size=34)
-        draw.text((cx1 + 24, mid_y1 + 120), metric_txt, font=fn_metric, fill=COLOR_TEXT_PRIMARY, anchor="lm")
-
-        if csub:
-            fn_sub = _fit_font(draw, csub, fonts["small"], max_width=inner_w, base_size=26 if not is_vertical else 22, min_size=22 if not is_vertical else 19)
-            if draw.textlength(csub, font=fn_sub) > inner_w and len(csub) > 16:
-                mid = len(csub) // 2
-                split_idx = next((mid + o for o in range(min(5, mid)) if csub[mid + o] in " ・、/へをの"), mid)
-                f_w = _load_broll_font(22 if not is_vertical else 18, bold=True)
-                draw.text((cx1 + 26, mid_y1 + 188), csub[:split_idx].strip(), font=f_w, fill=(226, 232, 240, 255), anchor="lm")
-                draw.text((cx1 + 26, mid_y1 + 218), csub[split_idx:].strip(), font=f_w, fill=(226, 232, 240, 255), anchor="lm")
+def _wrap_ja_lines(draw: ImageDraw.ImageDraw, text: str, font: Any, max_width: float) -> List[str]:
+    """Greedy token wrapper that respects explicit newlines and never splits ASCII words."""
+    s = str(text or "").strip()
+    if not s:
+        return []
+    lines: List[str] = []
+    for para in s.splitlines():
+        para = para.strip()
+        if not para:
+            continue
+        if draw.textlength(para, font=font) <= max_width:
+            lines.append(para)
+            continue
+        tokens = re.findall(r"[A-Za-z0-9._%+-]+|.", para)
+        cur = ""
+        for tok in tokens:
+            cand = cur + tok
+            if cur and draw.textlength(cand, font=font) > max_width:
+                lines.append(cur.strip())
+                cur = tok.lstrip()
             else:
-                draw.text((cx1 + 26, mid_y1 + 200), csub, font=fn_sub, fill=(226, 232, 240, 255), anchor="lm")
+                cur = cand
+        if cur.strip():
+            lines.append(cur.strip())
+    return lines
 
-    # Center VS Badge (only when explicitly requested or title/headline indicates an actual rivalry)
-    if _is_actual_vs_comparison(title, hero_metric, show_vs):
-        vs_cx, vs_cy = (left_x2 + right_x1) // 2, (mid_y1 + mid_y2) // 2
-        draw.ellipse([vs_cx - 38, vs_cy - 38, vs_cx + 38, vs_cy + 38], fill=(239, 68, 68, 255), outline=(255, 255, 255, 255), width=2)
-        draw.text((vs_cx, vs_cy), "VS", font=fonts["card_title"], fill=(255, 255, 255, 255), anchor="mm")
 
-    # 3. Bottom Impact Banner
-    if impact_text:
-        bot_y1, bot_y2 = (560, 670) if not is_vertical else (525, 680)
-        _draw_bottom_banner(draw, fonts, x1, x2, bot_y1, bot_y2, (239, 68, 68, 255), impact_tag, impact_text, fonts["title"], min_tag_w=90, tag_gap=44, no_tag_pad=32, bar_w=10, tag_text_col=(255, 255, 255, 255))
+def _format_jp_metric_token(token: str) -> Tuple[str, str, Optional[float]]:
+    """Split '売上 $215.9B' into ('売上', '2,159億ドル', 215.9) for clean stacked display."""
+    t = token.strip()
+    m = re.match(r"^(.*?)\s*(-?)\$\s*([\d,]+(?:\.\d+)?)\s*([BMK])?$", t, re.IGNORECASE)
+    if m:
+        label = m.group(1).strip()
+        sign = m.group(2) or ""
+        num = float(m.group(3).replace(",", ""))
+        unit = (m.group(4) or "").upper()
+        if unit == "B":
+            oku = num * 10.0
+            val_str = f"{sign}{int(round(oku)):,}億ドル" if abs(oku - round(oku)) < 0.05 else f"{sign}{oku:,.1f}億ドル"
+            return label, val_str, (-num if sign == "-" else num)
+        if unit == "M":
+            man = num * 100.0
+            val_str = f"{sign}{int(round(man)):,}万ドル" if num >= 10 else f"{sign}${m.group(3)}M"
+            return label, val_str, (-num if sign == "-" else num) * 0.001
+        return label, f"{sign}${m.group(3)}", (-num if sign == "-" else num)
+    parts = t.split(None, 1)
+    if len(parts) == 2 and any(c.isdigit() for c in parts[1]):
+        return parts[0], parts[1], None
+    return "", t, None
 
-    if not is_vertical:
-        img.putalpha(255)
-    out_path = Path(out_path)
-    out_path.parent.mkdir(parents=True, exist_ok=True)
-    img.save(out_path)
-    logger.info("Saved: %s", out_path)
+
+def _draw_outlined_text(
+    draw: ImageDraw.ImageDraw,
+    xy: Tuple[float, float],
+    text: str,
+    font: Any,
+    fill: Tuple[int, int, int, int],
+    outline: Tuple[int, int, int, int] = (15, 23, 42, 255),
+    stroke_width: int = 10,
+    anchor: str = "mm",
+) -> None:
+    """Draw bold TV-telop outlined text with a soft drop shadow."""
+    x, y = xy
+    draw.text((x + 4, y + 6), text, font=font, fill=(0, 0, 0, 150), anchor=anchor, stroke_width=stroke_width, stroke_fill=(0, 0, 0, 150))
+    draw.text((x, y), text, font=font, fill=fill, anchor=anchor, stroke_width=stroke_width, stroke_fill=outline)
+
+
+
 
 def render_metric_slide(
     out_path: Path,
@@ -322,9 +270,9 @@ def render_metric_slide(
     is_vertical: bool = False,
 ) -> None:
     """
-    Renders a high-retention, low-cognitive-load Metric Slide (2-3 second read):
-    - Auto-promotes comparison status pills (with 'vs') to high-contrast Clash Battle Boards.
-    - Single metrics render with sleek broadcast glass styling without nested box clutter.
+    Renders a rival-matched high-impact Metric Slide:
+    - 16:9 uses transparent canvas + giant bold outlined Japanese typography
+      floating directly over the classroom background (no rigid dark box).
     """
     if re.search(r"\s+[vV][sS]\s+", status_pill):
         parts = re.split(r"\s+[vV][sS]\s+", status_pill, maxsplit=1)
@@ -360,89 +308,75 @@ def render_metric_slide(
         max_chars=MAX_SLIDE_CHARS,
         max_elements=MAX_SLIDE_ELEMENTS,
     )
-    img, draw, fonts = create_slide_base(
-        title,
-        step_tag=step_tag,
-        category_tag=category_tag,
-        theme_color=theme_color,
-        is_vertical=is_vertical,
+
+    W, H = 1400, 720
+    img = Image.new("RGBA", (W, H), (0, 0, 0, 0))
+    draw = ImageDraw.Draw(img)
+    cx = W // 2
+
+    # 1. Clean Top Topic Pill (white TV-telop badge, skipped if identical to hero_metric)
+    show_title = bool(title and title.strip() and title.strip() != hero_metric.strip())
+    if show_title:
+        top_txt = f"【{step_tag}】{title}" if step_tag else title
+        f_top = _fit_font(draw, top_txt, _load_broll_font(36), max_width=1120.0, base_size=36, min_size=24)
+        tw = draw.textlength(top_txt, font=f_top)
+        px1, px2 = cx - tw / 2 - 44, cx + tw / 2 + 44
+        py1, py2 = 24, 98
+        rib_col = (
+            (5, 150, 105, 255) if theme_color == ACCENT_GREEN
+            else ((220, 38, 38, 255) if theme_color == ACCENT_RED else (29, 78, 216, 255))
+        )
+        draw.rounded_rectangle([px1 + 5, py1 + 6, px2 + 5, py2 + 6], radius=22, fill=(15, 23, 42, 90))
+        draw.rounded_rectangle([px1, py1, px2, py2], radius=22, fill=(255, 253, 248, 248), outline=rib_col, width=5)
+        draw.text((cx, (py1 + py2) / 2), top_txt, font=f_top, fill=(15, 23, 42, 255), anchor="mm")
+
+    # 2. Giant Floating Outlined Hero Number / Fact (Zero box!)
+    hero_col = (250, 204, 21, 255) if theme_color in (ACCENT_AMBER, ACCENT_GREEN) else (
+        (255, 90, 90, 255) if theme_color == ACCENT_RED else (255, 255, 255, 255)
     )
-    x1, x2 = (56, 1024) if is_vertical else (70, 1340)
-    card_inner_w = float(x2 - x1 - 72)
+    f_hero = _load_broll_font(96)
+    hero_lines = _wrap_ja_lines(draw, hero_metric, f_hero, 1220.0)
+    if len(hero_lines) >= 2 and len(hero_lines[-1]) <= 2 and len(hero_metric) <= 18:
+        f_hero = _fit_font(draw, hero_metric, _load_broll_font(92), max_width=1260.0, base_size=92, min_size=52)
+        hero_lines = [hero_metric]
+    elif len(hero_lines) > 2:
+        f_hero = _load_broll_font(68)
+        hero_lines = _wrap_ja_lines(draw, hero_metric, f_hero, 1220.0)
+    elif len(hero_lines) == 1 and draw.textlength(hero_lines[0], font=f_hero) > 1220.0:
+        f_hero = _fit_font(draw, hero_lines[0], f_hero, max_width=1220.0, base_size=96, min_size=54)
 
-    # 1. Hero Focus Card (Broadcast Glass Plate)
-    y1, y2 = (144, 484) if is_vertical else (150, 475)
-    draw.rounded_rectangle([x1, y1, x2, y2], radius=18, fill=(20, 29, 47, 240), outline=COLOR_BORDER, width=2)
-    draw.rounded_rectangle([x1, y1, x1 + 10, y2], radius=4, fill=theme_color)
+    line_step = 112 if len(hero_lines) <= 2 else 84
+    hero_cy = 310 if show_title else 270
+    start_y = hero_cy - ((len(hero_lines) - 1) * line_step) // 2
+    for idx, hline in enumerate(hero_lines[:3]):
+        _draw_outlined_text(draw, (cx, start_y + idx * line_step), hline, f_hero, fill=hero_col, stroke_width=12)
 
-    if badge_text:
-        badge_w = draw.textlength(badge_text, font=fonts["badge"]) + 32
-        draw.rounded_rectangle(
-            [x1 + 36, y1 + 24, x1 + 36 + badge_w, y1 + 68],
-            radius=10,
-            fill=COLOR_CANVAS,
-            outline=COLOR_BORDER,
-            width=1,
-        )
-        draw.text((x1 + 36 + badge_w / 2, y1 + 46), badge_text, font=fonts["badge"], fill=COLOR_TEXT_SECONDARY, anchor="mm")
+    # 3. Clean Floating Sub-Telop Pill (status_pill / badge_text / impact_text)
+    _color_names = {"amber", "red", "blue", "green", "gold", "emerald", "violet", "purple", "rose"}
+    sub_txt = status_pill or impact_text or badge_text
+    if sub_txt and sub_txt.strip().lower() in _color_names:
+        sub_txt = ""
+    if not sub_txt and takeaways and len(takeaways) > 0:
+        cand = str(takeaways[0][1]).strip() if len(takeaways[0]) > 1 else ""
+        if cand.lower() not in _color_names:
+            sub_txt = cand
+    if sub_txt:
+        f_sub = _load_broll_font(34)
+        sub_lines = _wrap_ja_lines(draw, sub_txt, f_sub, 1140.0)
+        if len(sub_lines) > 2:
+            f_sub = _load_broll_font(28)
+            sub_lines = _wrap_ja_lines(draw, sub_txt, f_sub, 1140.0)
+        max_lw = max(draw.textlength(ln, font=f_sub) for ln in sub_lines[:2])
+        box_h = 44 + len(sub_lines[:2]) * 44
+        sy1 = 500
+        sy2 = sy1 + box_h
+        sx1, sx2 = cx - max_lw / 2 - 44, cx + max_lw / 2 + 44
+        draw.rounded_rectangle([sx1 + 5, sy1 + 6, sx2 + 5, sy2 + 6], radius=20, fill=(15, 23, 42, 95))
+        draw.rounded_rectangle([sx1, sy1, sx2, sy2], radius=20, fill=(255, 253, 248, 245), outline=(30, 41, 59, 255), width=4)
+        for li, sline in enumerate(sub_lines[:2]):
+            ly = sy1 + 22 + 22 + li * 44
+            draw.text((cx, ly), sline, font=f_sub, fill=(15, 23, 42, 255), anchor="mm")
 
-    metric_y = (y1 + 148 if badge_text else y1 + 118) if is_vertical else (y1 + 145 if badge_text else y1 + 115)
-    hero_font = _fit_font(draw, hero_metric, fonts["hero"], max_width=card_inner_w, base_size=64, min_size=36)
-    draw.text((x1 + 36, metric_y), hero_metric, font=hero_font, fill=theme_color, anchor="lm")
-
-    if status_pill:
-        pill_base_font = _load_broll_font(34, bold=True) if is_vertical else fonts["hero_sub"]
-        pill_font = _fit_font(
-            draw,
-            status_pill,
-            pill_base_font,
-            max_width=card_inner_w - 40,
-            base_size=34 if is_vertical else 30,
-            min_size=22,
-        )
-        status_w = draw.textlength(status_pill, font=pill_font) + 44
-        bg_col, out_col, txt_col = get_status_colors(theme_color)
-        pill_y = metric_y + (96 if is_vertical else 88)
-        pill_half_h = 34 if is_vertical else 32
-        draw.rounded_rectangle(
-            [x1 + 36, pill_y - pill_half_h, x1 + 36 + status_w, pill_y + pill_half_h],
-            radius=12,
-            fill=bg_col,
-            outline=out_col,
-            width=2,
-        )
-        draw.text((x1 + 36 + status_w / 2, pill_y), status_pill, font=pill_font, fill=txt_col, anchor="mm")
-
-    # 2. Single Clean Impact Banner
-    tag = impact_tag
-    text = impact_text
-    color = theme_color
-    if not text and takeaways and len(takeaways) > 0:
-        tag, text, color = takeaways[0]
-
-    if text:
-        y_top, y_bot = (508, 676) if is_vertical else (510, 645)
-        cy = (y_top + y_bot) / 2
-        draw.rounded_rectangle([x1, y_top, x2, y_bot], radius=16, fill=(30, 41, 59, 230), outline=COLOR_BORDER, width=2)
-        draw.rounded_rectangle([x1, y_top, x1 + 10, y_bot], radius=4, fill=color)
-
-        base_impact_sz = 36 if is_vertical else 32
-        base_impact_font = _load_broll_font(base_impact_sz, bold=True)
-        if tag:
-            pill_txt_col = get_pill_text_color(color)
-            tag_w = max(draw.textlength(tag, font=fonts["badge"]) + 36, 92)
-            pill_pad = 42 if is_vertical else 28
-            draw.rounded_rectangle([x1 + 28, y_top + pill_pad, x1 + 28 + tag_w, y_bot - pill_pad], radius=10, fill=color)
-            draw.text((x1 + 28 + tag_w / 2, cy), tag, font=fonts["badge"], fill=pill_txt_col, anchor="mm")
-            text_x = x1 + 48 + tag_w
-            impact_font = _fit_font(draw, text, base_impact_font, max_width=x2 - text_x - 28, base_size=base_impact_sz, min_size=22)
-            draw.text((text_x, cy), text, font=impact_font, fill=COLOR_TEXT_PRIMARY, anchor="lm")
-        else:
-            impact_font = _fit_font(draw, text, base_impact_font, max_width=card_inner_w, base_size=base_impact_sz, min_size=22)
-            draw.text((x1 + 36, cy), text, font=impact_font, fill=COLOR_TEXT_PRIMARY, anchor="lm")
-
-    if not is_vertical:
-        img.putalpha(255)
     out_path = Path(out_path)
     out_path.parent.mkdir(parents=True, exist_ok=True)
     img.save(out_path)
@@ -527,7 +461,7 @@ def render_vs_slide(
         (x1 + box_w + split_gap, right_box, ACCENT_GREEN),
     ]:
         bx2 = bx1 + box_w
-        draw.rounded_rectangle([bx1, mid_y1, bx2, mid_y2], radius=16, fill=(20, 29, 47, 255), outline=bcol, width=2)
+        draw.rounded_rectangle([bx1, mid_y1, bx2, mid_y2], radius=16, fill=COLOR_SURFACE, outline=bcol, width=2)
         draw.rounded_rectangle([bx1, mid_y1, bx1 + 10, mid_y2], radius=4, fill=bcol)
         if btag.strip():
             tag_w = draw.textlength(btag, font=fonts["badge"]) + 24
@@ -562,8 +496,7 @@ def render_vs_slide(
     bot_font = _fit_font(draw, bottom_text, fonts["footer"], max_width=x2 - bot_txt_x - 24, base_size=30, min_size=20)
     draw.text((bot_txt_x, bot_cy), bottom_text, font=bot_font, fill=COLOR_TEXT_PRIMARY, anchor="lm")
 
-    if not is_vertical:
-        img.putalpha(255)
+
     out_path = Path(out_path)
     out_path.parent.mkdir(parents=True, exist_ok=True)
     img.save(out_path)
@@ -641,10 +574,10 @@ def render_overview_slide(
             y = 160 if n == 2 else 148
     else:
         if has_banner:
-            total_space = 510
-            gap = 24 if n == 2 else 18
+            total_space = 436
+            gap = 20 if n == 2 else 16
             card_h = (total_space - (n - 1) * gap) // n
-            y = 140
+            y = 136
         else:
             total_space = 450 if n == 3 else 360
             gap = 28 if n == 2 else 24
@@ -690,11 +623,10 @@ def render_overview_slide(
 
     if has_banner:
         banner_accent = norm_cards[0][3] if norm_cards else theme_color
-        bot_y1, bot_y2 = (580, 676) if is_vertical else (670, 755)
+        bot_y1, bot_y2 = (580, 676) if is_vertical else (594, 682)
         _draw_bottom_banner(draw, fonts, x1, x2, bot_y1, bot_y2, banner_accent, conclusion_tag, conclusion_text, fonts["footer"])
 
-    if not is_vertical:
-        img.putalpha(255)
+
     out_path = Path(out_path)
     out_path.parent.mkdir(parents=True, exist_ok=True)
     img.save(out_path)

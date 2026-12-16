@@ -26,6 +26,7 @@ VOICEVOX_CREDITS_MAP: Dict[str, str] = {
     "ずんだもん": "VOICEVOX:ずんだもん",
     "四国めたん": "VOICEVOX:四国めたん",
     "春日部つむぎ": "VOICEVOX:春日部つむぎ",
+    "剣崎雌雄": "VOICEVOX:剣崎雌雄",
     "雨晴はう": "VOICEVOX:雨晴はう",
     "冥鳴ひまり": "VOICEVOX:冥鳴ひまり",
     "青山龍星": "VOICEVOX:青山龍星",
@@ -34,7 +35,8 @@ VOICEVOX_CREDITS_MAP: Dict[str, str] = {
 TACHIE_CREDITS_MAP: Dict[str, str] = {
     "ずんだもん": "坂本アヒル 様（ずんだもん立ち絵素材）",
     "四国めたん": "坂本アヒル 様（四国めたん立ち絵素材）",
-    "春日部つむぎ": "坂本アヒル 様（春日部つむぎ立ち絵素材）",
+    "春日部つむぎ": "春日部つむぎ公式 様（春日部つむぎ立ち絵素材）",
+    "剣崎雌雄": "剣崎雌雄公式 様（剣崎雌雄立ち絵素材）",
 }
 
 BGM_CREDITS_MAP: Dict[str, str] = {
@@ -341,10 +343,20 @@ def generate_project_youtube_metadata(
     if tachie_credits:
         credits_lines.append("■ 立ち絵素材")
         credits_lines.extend(f"・{tc}" for tc in tachie_credits)
+    has_irasutoya = any(
+        isinstance(e, dict) and "irasutoya" in str(e.get("npc_image") or "").lower()
+        for e in script_data
+    )
+    extra_asset_credits: List[str] = ["効果音ラボ 様"]
+    if has_irasutoya:
+        extra_asset_credits.append("いらすとや 様")
+
     credits_lines.extend(
         [
             "■ BGM素材",
             *[f"・{bc}" for bc in bgm_credits],
+            "■ 効果音・イラスト素材",
+            *[f"・{ec}" for ec in extra_asset_credits],
             "■ 動画編集ソフト",
             "・ゆっくりMovieMaker4 (YMM4)",
         ]

@@ -24,6 +24,7 @@ DEFAULT_SPEAKER_MAP: Dict[str, int] = {
     "白上虎太郎": 12,
     "青山龍星": 13,
     "冥鳴ひまり": 14,
+    "剣崎雌雄": 21,
 }
 
 # Default asset paths
@@ -102,6 +103,7 @@ KNOWN_CHARACTERS: tuple[str, ...] = (
     "白上虎太郎",
     "青山龍星",
     "冥鳴ひまり",
+    "剣崎雌雄",
     "Zundamon",
 )
 
@@ -112,15 +114,16 @@ DEFAULT_AUDIO_SAMPLE_RATE: int = 48000
 
 # Audio tempo sculpting and zero-gap clamping defaults
 DEFAULT_SPEAKER_SPEED_MAP: Dict[str, float] = {
-    "ずんだもん": 1.00,
-    "四国めたん": 1.00,
-    "春日部つむぎ": 1.00,
-    "波音リツ": 1.00,
-    "雨晴はう": 1.00,
-    "玄野武宏": 1.00,
-    "白上虎太郎": 1.00,
-    "青山龍星": 1.00,
-    "冥鳴ひまり": 1.00,
+    "ずんだもん": 1.18,
+    "四国めたん": 1.18,
+    "春日部つむぎ": 1.18,
+    "波音リツ": 1.18,
+    "雨晴はう": 1.18,
+    "玄野武宏": 1.18,
+    "白上虎太郎": 1.18,
+    "青山龍星": 1.18,
+    "冥鳴ひまり": 1.18,
+    "剣崎雌雄": 1.18,
 }
 DEFAULT_SPEECH_PADDING_SEC: float = 0.05
 DEFAULT_PUNCHLINE_PAUSE_SEC: float = 0.25

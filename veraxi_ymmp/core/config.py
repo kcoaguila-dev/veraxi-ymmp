@@ -42,7 +42,7 @@ class CompilerConfig:
     speaker_speed_map: Dict[str, float] = field(default_factory=lambda: dict(DEFAULT_SPEAKER_SPEED_MAP))
     inter_cut_padding_sec: float = DEFAULT_SPEECH_PADDING_SEC
     punchline_pause_sec: float = DEFAULT_PUNCHLINE_PAUSE_SEC
-    enable_tactile_sfx: bool = False
+    enable_tactile_sfx: bool = True
     use_cache: bool = True
     cache_dir: Optional[Path] = None
     use_bom: bool = False
