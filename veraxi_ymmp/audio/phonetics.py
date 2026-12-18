@@ -566,6 +566,42 @@ def tune_audio_query_pitch(audio_query: Dict[str, Any]) -> Dict[str, Any]:
             current_pitch = m.get("pitch", 0.0)
             if current_pitch > 6.30:
                 m["pitch"] = round(6.25 + (current_pitch - 6.30) * 0.15, 3)
+
+    # Smooth consecutive OpenJTalk-chopped numeral accent phrases (e.g. "2587億9300万円")
+    # so pitch stays fluid instead of bouncing robotically per digit group.
+    _num_re = re.compile(
+        r"^(?:イチ|イッ|ニ|サン|ヨン|シ|ゴ|ロク|ロッ|ナナ|ハチ|ハッ|キュウ|ク|"
+        r"ジュウ|ジュッ|ジッ|ヒャク|ビャク|ピャク|セン|ゼン|マン|オク|チョウ|"
+        r"ネン|ガツ|ガツキ|エン|ドル|テン|パーセント|ノ|デシタワ|デスワ|ダ|モノ)+$"
+    )
+    run_start: Optional[int] = None
+    for idx, p in enumerate(accent_phrases + [{}]):
+        moras = p.get("moras", []) if p else []
+        phrase_str = "".join(str(m.get("text", "")) for m in moras)
+        is_num = bool(phrase_str) and len(moras) <= 10 and bool(_num_re.match(phrase_str))
+        if is_num:
+            if run_start is None:
+                run_start = idx
+        else:
+            if run_start is not None and idx - run_start >= 3:
+                voiced = [
+                    m.get("pitch", 0.0)
+                    for k in range(run_start, idx)
+                    for m in accent_phrases[k].get("moras", [])
+                    if m.get("pitch", 0.0) > 0.0
+                ]
+                if voiced:
+                    median_p = sorted(voiced)[len(voiced) // 2]
+                    span = idx - run_start
+                    for offset, k in enumerate(range(run_start, idx)):
+                        if k < idx - 1:
+                            accent_phrases[k]["pause_mora"] = None
+                        target_base = median_p + 0.04 - (0.08 * offset / max(1, span - 1))
+                        for m in accent_phrases[k].get("moras", []):
+                            cur = m.get("pitch", 0.0)
+                            if cur > 0.0:
+                                m["pitch"] = round(target_base + (cur - median_p) * 0.35, 3)
+            run_start = None
     return audio_query
 
 

@@ -153,6 +153,22 @@ def audit_script(script_path: Path) -> list[str]:
                 issues.append(f"[{i:03d}] repeated text card ({base}) outside its contiguous run")
             seen_cards.add(base)
         prev_base = base
+
+    # A -> None -> A visual continuity guard (prevents disappear-reappear flicker)
+    for i in range(1, len(cuts) - 1):
+        if cuts[i].get("image") is None and cuts[i - 1].get("image") and cuts[i - 1].get("image") == cuts[i + 1].get("image"):
+            issues.append(f"[{i:03d}] A->None->A visual gap ({cuts[i - 1].get('image')})")
+
+    # Mislabeled irasutoya blocklist (files whose actual pixels don't match their filename)
+    mislabeled_irasutoya = {"lightbulb.png", "shock_pc.png", "thinking.png", "chart_down.png", "banzai.png", "smartphone_shock.png"}
+    for i, c in enumerate(cuts):
+        img_name = Path(str(c.get("image") or "")).name
+        if img_name in mislabeled_irasutoya:
+            issues.append(f"[{i:03d}] mislabeled/unverified irasutoya asset ({img_name})")
+
+    # Cold open Cut 0 SFX restraint (avoid unmotivated impact SFX on opening line)
+    if cuts and cuts[0].get("sfx") and "don" in str(cuts[0].get("sfx")).lower():
+        issues.append("[000] unnecessary impact/don SFX on Cut #0 opening line")
     return issues
 
 

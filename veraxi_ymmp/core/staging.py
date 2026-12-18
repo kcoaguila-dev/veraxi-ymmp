@@ -204,30 +204,13 @@ def resolve_scene_background(
     active_bgm_name: Optional[str] = None,
 ) -> str:
     """
-    Resolve a mood/act-appropriate scene background asset path for dialogue cuts
-    when no explicit ``bg`` is specified, avoiding static single-background stretches.
+    Resolve an act-stable scene background asset path for dialogue cuts
+    when no explicit ``bg`` is specified. Transitions strictly on act/BGM
+    boundaries (never on per-cut keywords or emotions) to prevent visual flickering.
     """
-    text = str(entry.get("text", ""))
-    emotion = str(entry.get("emotion", "neutral"))
     bgm_lower = (active_bgm_name or str(entry.get("bgm") or "")).lower()
 
-    if any(k in text for k in ("1977", "1984", "1993", "創業", "原点", "田中邦彦", "昭和", "昔")):
-        return "assets/bg/clean_living_room.jpg"
-
-    if (
-        "serious" in bgm_lower
-        or emotion in ("sad", "angry", "scared", "crying", "disgusted")
-        or any(k in text for k in ("赤字", "減益", "暴落", "損失", "炎上", "中止", "危機", "減損"))
-    ):
-        return "assets/bg/classroom.jpg"
-
-    if "ayashii" in bgm_lower or "kyuutai" in bgm_lower:
-        return "assets/bg/classroom.jpg"
-
-    if "gogonoosanpo" in bgm_lower or "nichinichi" in bgm_lower:
-        return "assets/bg/classroom.jpg"
-
-    if cut_idx < 12 or "comical" in bgm_lower:
+    if "comical" in bgm_lower or (cut_idx < 12 and not bgm_lower):
         return "assets/bg/clean_living_room.jpg"
 
     return "assets/bg/classroom.jpg"

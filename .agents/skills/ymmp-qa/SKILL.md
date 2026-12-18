@@ -83,7 +83,10 @@ When asked to generate a video, you MUST follow this autonomous pipeline. Do NOT
      - `05_ending.png` (Closing cut)
 
 ### 4. Audio & Visual QA (AI Multimodal Inspection via `read_file`)
-- **CRITICAL**: Use `read_file` to visually inspect all extracted PNGs in `<project_dir>/qa_frames/` and `thumbnail.png`.
+- **CRITICAL**: Use `read_file` to visually inspect:
+  1. All extracted PNGs in `<project_dir>/qa_frames/` and `thumbnail.png`.
+  2. A **whole-video 20-frame contact sheet** (sampled evenly from `00:05` to end of `final_video.mp4`) and a **contact sheet of every used `broll/photos/` & `assets/irasutoya/` asset** — NEVER trust asset filenames blindly, and confirm zero `A -> None -> A` flicker, zero background switches mid-act, and consistent entity colors across multi-panel charts.
+  3. Run `venv\Scripts\python.exe scripts/audit_visual_alignment.py <project_dir>/script.json` and require **0 issues** before final render.
 - **Visual Staging Checklist**:
   - Do ALL characters appear on screen in the correct layout? (Metan on left, Zundamon/Tsumugi alternating on right).
   - Are speech bubble colors correctly themed? (Green for Zundamon, Pink for Metan, Orange for Tsumugi).
