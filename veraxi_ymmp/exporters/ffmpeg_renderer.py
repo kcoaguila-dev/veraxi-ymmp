@@ -432,7 +432,7 @@ class FFmpegRenderer:
                         bx, by = 0, 340
                 else:
                     lname = src_img.name.lower()
-                    is_fullbleed = is_bg or "disclaimer" in lname or "fullbleed" in lname
+                    is_fullbleed = is_bg or any(k in lname for k in ("disclaimer", "fullbleed", "_card"))
                     if is_fullbleed:
                         if (iw, ih) != (1920, 1080):
                             rgba = rgba.resize((1920, 1080), Image.Resampling.LANCZOS)
@@ -443,11 +443,12 @@ class FFmpegRenderer:
                         if not is_bg:
                             st.hook_hide_ranges.append((s_t, e_t))
                     else:
-                        scale = min(1480.0 / float(max(1, iw)), 620.0 / float(max(1, ih)))
+                        from veraxi_ymmp.graphics.broll_framing import frame_photo_card, is_opaque_photo
+                        scale = min(1420.0 / float(max(1, iw)), 590.0 / float(max(1, ih)))
                         nw, nh = max(1, int(round(iw * scale))), max(1, int(round(ih * scale)))
-                        if (nw, nh) != (iw, ih):
-                            rgba = rgba.resize((nw, nh), Image.Resampling.LANCZOS)
-                        bx, by = (st.target_w - nw) // 2, 64
+                        rgba = rgba.resize((nw, nh), Image.Resampling.LANCZOS) if (nw, nh) != (iw, ih) else rgba
+                        rgba = frame_photo_card(rgba) if is_opaque_photo(src_img) else rgba
+                        bx, by = (st.target_w - rgba.size[0]) // 2, 54
                 st.broll_events.append((rgba, bx, by, s_t, e_t, is_bg))
         last_bg_idx = max((i for i, ev in enumerate(st.broll_events) if ev[5]), default=None)
         if last_bg_idx is not None:
